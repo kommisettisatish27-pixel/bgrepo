@@ -95,6 +95,10 @@ function payBlock(amt) {
           <span><b>Awaiting payment confirmation...</b> Once you pay in your UPI app, this page verifies and submits automatically. No manual UTR entry needed!</span>
         </div>
 
+        <p style="text-align:center;margin-top:10px;font-size:12.5px;font-weight:600;color:var(--err);background:var(--err-l);border:1px solid var(--err);border-radius:10px;padding:8px 12px">
+          ⚠️ Please do not press Back or refresh this page until your payment is confirmed and your Request ID is displayed.
+        </p>
+
         <div class="row" style="justify-content:center;gap:12px;margin-top:14px">
           <button type="button" class="btn sm o" data-a="checkGramPayment">${busy ? 'Verifying...' : '🔄 Check Status Now'}</button>
           <button type="button" class="btn-link" style="font-size:12.5px" data-a="cancelGramPayment">Cancel / Restart</button>
@@ -118,7 +122,9 @@ function payBlock(amt) {
           ${busy ? 'Connecting to Gateway...' : '💳 Pay ₹500 via UPI &amp; Submit Request →'}
         </button>
       </div>
-      <p class="meta" style="text-align:center;margin-top:8px;font-size:12px">Supports PhonePe, Google Pay, Paytm, BHIM, Cred, Net Banking, and all UPI apps.</p>
+      <p class="meta" style="text-align:center;margin-top:8px;font-size:12px">Supports PhonePe, Google Pay, Paytm, BHIM, Cred, Net Banking, and all UPI apps. Processing fee is non-refundable once submitted.</p>
+      <p style="text-align:center;margin-top:6px;font-size:12px;font-weight:600;color:var(--acc)">⚠️ Do not press Back or refresh the page during payment.</p>
+      <p class="meta" style="text-align:center;margin-top:6px;font-size:11.5px">By proceeding, you agree to the <button type="button" class="btn-link" style="font-size:11.5px" data-go="terms">Terms &amp; Conditions</button> and <button type="button" class="btn-link" style="font-size:11.5px" data-go="privacy">Privacy Policy</button>.</p>
     </div>
   `;
 }
@@ -323,11 +329,89 @@ function contact() {
 }
 
 function terms() {
-  return doc('Terms &amp; Conditions', 'Please read before using BVC Verify', `<h2>1. Purpose</h2><p>This service lets employers confirm the academic records of BVC Engineering College graduates. Requests are for authorised company representatives only.</p><h2>2. Consent</h2><p>By submitting a request you confirm that you have the student's consent to verify their records with the college.</p><h2>3. Decisions</h2><p>Only the HOD or Training &amp; Placement office can approve or reject a request. Decisions reflect college archives.</p><h2>4. Acceptable use</h2><p>Use the service only for genuine hiring or background employment checks.</p>`);
+  return doc(
+    'Terms &amp; Conditions',
+    'Effective Date: December 2026 &middot; BVC Verify (BVC Engineering College, Autonomous)',
+    `<h2>1. Acceptance &amp; Purpose</h2>
+     <p>By accessing or submitting a request on <b>BVC Verify</b>, you agree to these Terms &amp; Conditions. This portal enables employers, background verification agencies, alumni, and other authorized requesters to verify academic records (degree completion, marks/CGPA, backlog history, and attendance/conduct) of students of <b>BVC Engineering College (Autonomous), Odalarevu</b>.</p>
+
+     <h2>2. Eligibility &amp; Candidate Consent</h2>
+     <p>You may submit a request using a valid corporate or personal email address. Under the <b>Digital Personal Data Protection (DPDP) Act, 2023</b>, you represent and warrant that you hold free, specific, informed, and unambiguous consent from the student/alumnus (or lawful authority) before submitting their personal and academic details for verification. Submitting unauthorized, false, or misleading requests is strictly prohibited and may result in denial of service and legal action.</p>
+
+     <h2>3. Accuracy of Submitted Details</h2>
+     <p>Requesters are solely responsible for entering accurate details, including the student&rsquo;s full name, JNTUK roll number, branch, year of passing, and contact email address. Incorrect or mismatched details may result in delays or rejection of the verification request.</p>
+
+     <h2>4. Verification Fee &amp; Non-Refundable Policy</h2>
+     <p>Each verification request requires a processing fee of <b>₹500 INR</b> payable online via UPI prior to submission. Because archival record retrieval, departmental routing, and manual review begin upon submission, <b>the verification fee is strictly non-refundable</b>&mdash;including where a request is rejected, incomplete, duplicated, contains incorrect details entered by the requester, or is withdrawn after submission.</p>
+     <p><b>Payment Handling:</b> Do not press the browser Back button or refresh the page while payment is being processed or confirmed. If an amount is debited from your account without generating a Request ID, please email your payment reference/UTR, date, and candidate roll number to <b>bvce@bvcgroup.in</b> for reconciliation (verified duplicate/failed debits are reviewed manually by the college accounts office).</p>
+
+     <h2>5. Review Decisions &amp; Turnaround</h2>
+     <p>Only authorized officials of BVC Engineering College (the respective Department HOD, Principal, or Training &amp; Placement Officer) can approve or reject a request after verifying against official college archives. Decisions are recorded with reviewer remarks where applicable. While the college aims to process requests promptly during working days (Mon&ndash;Sat, 9:00 AM&ndash;4:30 PM IST), turnaround times are indicative and may vary during examinations, holidays, or legacy archive checks.</p>
+
+     <h2>6. Tracking Credentials &amp; Notifications</h2>
+     <p>Upon successful submission, you receive a <b>Request ID</b> and confidential <b>Tracking Code</b> (also sent to your submitted email address along with approval or rejection updates). You are responsible for keeping the Tracking Code confidential and using downloaded verification certificates solely for legitimate employment or academic verification purposes.</p>
+
+     <h2>7. Acceptable Use &amp; Prohibited Conduct</h2>
+     <ul>
+       <li>Do not attempt to access, scrape, or enumerate other applicants&rsquo; requests or tracking codes.</li>
+       <li>Do not forge, alter, or misrepresent any verification report or PDF certificate issued by the college.</li>
+       <li>Do not impersonate college faculty, officials, or employers.</li>
+       <li>Do not submit abusive payloads, spam, or automated requests that disrupt portal operations.</li>
+     </ul>
+
+     <h2>8. Limitation of Liability</h2>
+     <p>To the extent permitted by Indian law, BVC Engineering College (Autonomous) and its technology service providers shall not be liable for indirect, incidental, or consequential damages arising from inaccurate inputs supplied by the requester, delays in third-party banking/UPI or email networks, legacy archive discrepancies, or temporary portal unavailability.</p>
+
+     <h2>9. Updates to Terms</h2>
+     <p>The college may update these Terms &amp; Conditions from time to time to reflect institutional procedures or legal requirements. Continued use of the portal after an update constitutes acceptance of the revised terms.</p>
+
+     <h2>10. Governing Law, Jurisdiction &amp; Grievance Officer</h2>
+     <p>These Terms are governed by the laws of India, and any disputes shall be subject to the exclusive jurisdiction of the competent courts in East Godavari District, Andhra Pradesh, India. For queries, payment reconciliation, or grievances, contact:<br><b>BVC Engineering College (Autonomous)</b><br>Odalarevu &ndash; 533210, Allavaram Mandal, East Godavari District, Andhra Pradesh, India<br>Email: <b>bvce@bvcgroup.in</b> &middot; Phone: +91 93925 22444</p>`
+  );
 }
 
 function privacy() {
-  return doc('Privacy Policy', 'How we handle information on BVC Verify', `<h2>What we collect</h2><ul><li>Company details you submit: company name, HR name, work email and phone.</li><li>Student details: name, roll number, branch and year of passing.</li><li>Firebase Authentication credentials when signed in.</li></ul><h2>Why we use it</h2><p>Only to process verification requests and issue verified certificates.</p><h2>Contact</h2><p>Questions: bvce@bvcgroup.in</p>`);
+  return doc(
+    'Privacy Policy',
+    'Effective Date: December 2026 &middot; Aligned with the Digital Personal Data Protection (DPDP) Act, 2023',
+    `<h2>1. Notice &amp; Scope</h2>
+     <p>This Privacy Policy explains how <b>BVC Verify</b> (operated for <b>BVC Engineering College (Autonomous), Odalarevu</b>) collects, uses, stores, and protects personal data submitted through this verification portal, in accordance with applicable Indian data protection law, including the <b>Digital Personal Data Protection (DPDP) Act, 2023</b>.</p>
+
+     <h2>2. Information We Collect</h2>
+     <ul>
+       <li><b>Requester Details:</b> Company/organization name, requester name, email address (work or personal), and optional phone number.</li>
+       <li><b>Candidate Details:</b> Student full name, roll number, branch/department, year of passing, and requested verification scope.</li>
+       <li><b>Payment Metadata:</b> Verification fee amount, payment order ID, and UPI transaction/UTR reference (the portal does <b>not</b> store your UPI PIN, bank account credentials, or card numbers).</li>
+       <li><b>Account Credentials (if signed in):</b> Email address, display name, and authentication tokens managed via Firebase Authentication.</li>
+       <li><b>Audit &amp; Delivery Logs:</b> Request status, reviewer decision, official remarks, timestamps, and automated email delivery logs (sent/skipped/failed status).</li>
+     </ul>
+
+     <h2>3. Purpose Limitation</h2>
+     <p>We process personal data strictly to:</p>
+     <ul>
+       <li>Verify student academic records against official college registers and archives;</li>
+       <li>Process and reconcile verification fees;</li>
+       <li>Send automated status emails (Application Received, Approved, or Rejected with reviewer remarks) to the submitted email address and internal alert emails to the relevant Department HOD, Principal, and Placement Cell;</li>
+       <li>Issue downloadable verified PDF certificates for approved requests; and</li>
+       <li>Maintain audit trails, prevent fraud, and comply with legal or accreditation obligations.</li>
+     </ul>
+     <p>We do <b>not</b> sell, rent, or use your personal data for marketing or unrelated commercial profiling.</p>
+
+     <h2>4. Data Sharing</h2>
+     <p>Data is accessible strictly to authorized BVC Engineering College officials (Department HOD, Principal, and Training &amp; Placement Cell) and necessary infrastructure providers used strictly to operate the portal (Google Firebase for authentication/database, UPI payment processing, and Google Workspace/Gmail for automated email delivery).</p>
+
+     <h2>5. Security Safeguards</h2>
+     <p>We implement reasonable technical and organizational safeguards including HTTPS/TLS encryption in transit, role-based access controls restricting HOD portal actions to verified official college email addresses, server-side token verification for decision emails, HTML/input sanitization, and audit logging of review decisions and email dispatches. Applicants must safeguard their confidential Request ID and Tracking Code.</p>
+
+     <h2>6. Data Retention &amp; Deletion</h2>
+     <p>Verification requests, review decisions, and payment references are retained for institutional audit, accreditation, and dispute-resolution purposes. Where permitted by college archival obligations and law, Data Principals (students/alumni) or requesters may request correction of inaccurate entries or erasure of personal data once processing is complete.</p>
+
+     <h2>7. Your Rights &amp; Consent Withdrawal</h2>
+     <p>Under the DPDP Act, 2023, candidates and users may request access to a summary of their personal data processed on this portal, correction of inaccurate records, erasure where eligible, or withdrawal of consent for future processing (withdrawal does not affect processing already completed lawfully). To exercise these rights, email <b>bvce@bvcgroup.in</b> with your Request ID and supporting proof of identity.</p>
+
+     <h2>8. Grievance Redressal</h2>
+     <p>If you have any privacy concern, breach report, or grievance regarding personal data handling on BVC Verify, please contact:<br><b>Office of the Principal / Grievance Redressal Contact</b><br>BVC Engineering College (Autonomous), Odalarevu &ndash; 533210, East Godavari District, Andhra Pradesh, India<br>Email: <b>bvce@bvcgroup.in</b> &middot; Phone: +91 93925 22444</p>`
+  );
 }
 
 // Authentication Views (Sign In, Sign Up, Forgot Password, Email Verification)
