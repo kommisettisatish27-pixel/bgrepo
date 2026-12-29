@@ -45,7 +45,7 @@ function signTestJwt(claims, { kid = TEST_KID, priv = privateKey } = {}) {
     iat: now - 10,
     auth_time: now - 10,
     exp: now + 3600,
-    email: 'hod.cse@bvcgroup.in',
+    email: 'hodcse.bvce@bvcgroup.in',
     email_verified: true,
     ...claims
   };
@@ -189,9 +189,12 @@ test('Firestore REST field decoder handles scalar, array, and nested map values'
 });
 
 test('Authority email allowlist blocks student @bvcgroup.in addresses', () => {
-  assert.equal(isAllowlistedAuthorityEmail('hod.cse@bvcgroup.in'), true);
+  assert.equal(isAllowlistedAuthorityEmail('hodcse.bvce@bvcgroup.in'), true);
   assert.equal(isAllowlistedAuthorityEmail('PRINCIPAL@BVCGROUP.IN'), true);
   assert.equal(isAllowlistedAuthorityEmail('tpo.bvce@bvcgroup.in'), true);
+  assert.equal(isAllowlistedAuthorityEmail('head_cra@bvcgroup.in'), true);
+  assert.equal(isAllowlistedAuthorityEmail('ce.bvce@bvcgroup.in'), true);
+  assert.equal(isAllowlistedAuthorityEmail('hod.cse@bvcgroup.in'), false);
   assert.equal(isAllowlistedAuthorityEmail('25221a0568@bvcgroup.in'), false);
   assert.equal(isAllowlistedAuthorityEmail('random@gmail.com'), false);
 });
@@ -203,7 +206,7 @@ test('verifyFirebaseIdToken validates RSA-256 signature and rejects tampered/exp
     projectId: PROJECT_ID,
     certsOverride: { [TEST_KID]: pubSpkiPem }
   });
-  assert.equal(claims.email, 'hod.cse@bvcgroup.in');
+  assert.equal(claims.email, 'hodcse.bvce@bvcgroup.in');
 
   // Tamper payload
   const parts = validJwt.split('.');
@@ -278,10 +281,10 @@ test('API Scenario 1: Application Received supports personal Gmail, notifies app
   assert.equal(resOk.statusCode, 200);
   assert.equal(resOk.json().ok, true);
   assert.equal(resOk.json().idempotencyKey, 'BVC-TEST01:received');
-  assert.deepEqual(resOk.json().authorities, { sent: 3, duplicates: 0, failed: 0 });
+  assert.deepEqual(resOk.json().authorities, { sent: 5, duplicates: 0, failed: 0 });
 
-  // Verify 4 emails dispatched: submitter + ECE HOD + Principal + Placement Cell
-  assert.equal(sentPayloads.length, 4);
+  // Verify 6 emails dispatched: submitter + ECE HOD + Principal + TPO + CRA Head + Exam Cell (CoE)
+  assert.equal(sentPayloads.length, 6);
   assert.equal(sentPayloads[0].to, 'applicant.user@gmail.com');
   assert.equal(sentPayloads[0].secret, TEST_ENV.EMAIL_WEBHOOK_SECRET);
   assert.match(sentPayloads[0].htmlBody, /ABCDE12345/);
@@ -292,6 +295,10 @@ test('API Scenario 1: Application Received supports personal Gmail, notifies app
   assert.equal(sentPayloads[2].idempotencyKey, 'BVC-TEST01:received:authority:principal');
   assert.equal(sentPayloads[3].to, 'tpo.bvce@bvcgroup.in');
   assert.equal(sentPayloads[3].idempotencyKey, 'BVC-TEST01:received:authority:placement');
+  assert.equal(sentPayloads[4].to, 'head_cra@bvcgroup.in');
+  assert.equal(sentPayloads[4].idempotencyKey, 'BVC-TEST01:received:authority:placement_head');
+  assert.equal(sentPayloads[5].to, 'ce.bvce@bvcgroup.in');
+  assert.equal(sentPayloads[5].idempotencyKey, 'BVC-TEST01:received:authority:exam_cell');
 
   // Authority alert emails must link to /hod and must NOT leak trackingCode
   for (const authMsg of sentPayloads.slice(1)) {
@@ -332,8 +339,8 @@ test('API Scenario 1: Application Received supports personal Gmail, notifies app
   );
   assert.equal(resPartial.statusCode, 200);
   assert.equal(resPartial.json().ok, true);
-  assert.deepEqual(resPartial.json().authorities, { sent: 2, duplicates: 0, failed: 1 });
-  assert.equal(callNum, 4);
+  assert.deepEqual(resPartial.json().authorities, { sent: 4, duplicates: 0, failed: 1 });
+  assert.equal(callNum, 6);
 
   // Wrong tracking code rejected
   const resBadCode = mockRes();
@@ -363,9 +370,9 @@ test('API Scenario 1: Application Received supports personal Gmail, notifies app
 test('API Scenario 2 & 3: Approved/Rejected enforce verified authority auth, status match, and remarks', async () => {
   __resetRateLimitForTests();
   const captured = [];
-  const hodToken = signTestJwt({ email: 'hod.cse@bvcgroup.in', email_verified: true });
+  const hodToken = signTestJwt({ email: 'hodcse.bvce@bvcgroup.in', email_verified: true });
   const studentToken = signTestJwt({ email: '25221a0568@bvcgroup.in', email_verified: true });
-  const unverifiedHodToken = signTestJwt({ email: 'hod.cse@bvcgroup.in', email_verified: false });
+  const unverifiedHodToken = signTestJwt({ email: 'hodcse.bvce@bvcgroup.in', email_verified: false });
 
   const handler = createSendEmailHandler({
     getEnv: () => TEST_ENV,
@@ -499,7 +506,7 @@ test('API handles duplicate skip, transient retry, quota exceeded, CORS, HTTP me
   );
   assert.equal(applicantAttempts, 2);
   assert.equal(resRetry.statusCode, 200);
-  assert.deepEqual(resRetry.json().authorities, { sent: 3, duplicates: 0, failed: 0 });
+  assert.deepEqual(resRetry.json().authorities, { sent: 5, duplicates: 0, failed: 0 });
 
   // Quota exceeded returns 429 without retry
   let quotaAttempts = 0;
@@ -562,7 +569,7 @@ test('API handles duplicate skip, transient retry, quota exceeded, CORS, HTTP me
   assert.equal(resBadUrl.statusCode, 503);
 
   // String "true" email_verified must be rejected strictly -> 403
-  const strVerifiedJwt = signTestJwt({ email: 'hod.cse@bvcgroup.in', email_verified: 'true' });
+  const strVerifiedJwt = signTestJwt({ email: 'hodcse.bvce@bvcgroup.in', email_verified: 'true' });
   const strictHandler = createSendEmailHandler({
     getEnv: () => TEST_ENV,
     verifyTokenImpl: tok =>

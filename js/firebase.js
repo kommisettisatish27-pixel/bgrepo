@@ -44,8 +44,10 @@ export const db = getFirestore(app);
 export const AUTHORITY_EMAILS = {
   principal: 'principal@bvcgroup.in',
   placement: 'tpo.bvce@bvcgroup.in',
+  placementHead: 'head_cra@bvcgroup.in',
+  examCell: 'ce.bvce@bvcgroup.in',
   hods: {
-    'CSE': 'hod.cse@bvcgroup.in',
+    'CSE': 'hodcse.bvce@bvcgroup.in',
     'CSE (AI & ML)': 'hod.aiml@bvcgroup.in',
     'ECE': 'hod.ece@bvcgroup.in',
     'EEE': 'hod.eee@bvcgroup.in',
@@ -59,6 +61,8 @@ export const AUTHORITY_EMAILS = {
 const AUTHORITY_ROLE_MAP = Object.freeze({
   [AUTHORITY_EMAILS.principal.toLowerCase()]: 'principal',
   [AUTHORITY_EMAILS.placement.toLowerCase()]: 'placement',
+  [AUTHORITY_EMAILS.placementHead.toLowerCase()]: 'placement',
+  [AUTHORITY_EMAILS.examCell.toLowerCase()]: 'reviewer',
   ...Object.fromEntries(
     Object.values(AUTHORITY_EMAILS.hods).map(e => [e.toLowerCase(), 'hod'])
   )
@@ -76,7 +80,9 @@ export function getAuthorityRecipients(branch) {
   return [
     { role: 'HOD (' + branch + ')', email: hodEmail },
     { role: 'Principal', email: AUTHORITY_EMAILS.principal },
-    { role: 'Placement Cell', email: AUTHORITY_EMAILS.placement }
+    { role: 'Placement Cell (TPO)', email: AUTHORITY_EMAILS.placement },
+    { role: 'Placement Cell (CRA Head)', email: AUTHORITY_EMAILS.placementHead },
+    { role: 'Examination Cell (CoE)', email: AUTHORITY_EMAILS.examCell }
   ];
 }
 

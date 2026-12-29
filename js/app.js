@@ -325,7 +325,7 @@ function about() {
 }
 
 function contact() {
-  return `<h1>Contact</h1><p class="sub">BVC Engineering College (Autonomous)</p><div class="grid"><div class="card doc"><h2 style="margin-top:0">General</h2><p>B.V.C Engineering College, Odalarevu &ndash; 533210, Allavaram Mandal, East Godavari District, Andhra Pradesh, India.</p><p>Email: bvce@bvcgroup.in<br>Phone: +91 93925 22444<br>Mon &ndash; Sat, 9:00 AM &ndash; 4:30 PM</p></div><div class="card doc"><h2 style="margin-top:0">Training &amp; Placement Officer</h2><p>Dr. K. Rajashekar<br>Email: tpo.bvce@bvcgroup.in<br>Phone: +91 80746 15994</p></div></div>`;
+  return `<h1>Contact</h1><p class="sub">BVC Engineering College (Autonomous)</p><div class="grid"><div class="card doc"><h2 style="margin-top:0">General</h2><p>B.V.C Engineering College, Odalarevu &ndash; 533210, Allavaram Mandal, East Godavari District, Andhra Pradesh, India.</p><p>Email: bvce@bvcgroup.in<br>Phone: +91 93925 22444<br>Mon &ndash; Sat, 9:00 AM &ndash; 4:30 PM</p></div><div class="card doc"><h2 style="margin-top:0">Training &amp; Placement Officer</h2><p>Dr. K. Rajashekar<br>Email: tpo.bvce@bvcgroup.in<br>Placements Head: head_cra@bvcgroup.in<br>Phone: +91 80746 15994</p></div></div><div class="grid"><div class="card doc"><h2 style="margin-top:0">Examination Cell (CoE)</h2><p>Controller of Examinations<br>Email: ce.bvce@bvcgroup.in</p></div><div class="card doc"><h2 style="margin-top:0">Technical Support (Developer)</h2><p>Facing a technical issue, payment sync problem, or bug on this portal? Contact the developer directly:<br>Email: <a href="mailto:vkola306@gmail.com?subject=BVC%20Verify%20Technical%20Issue" style="color:var(--pri-d);font-weight:600">vkola306@gmail.com</a></p></div></div>`;
 }
 
 function terms() {

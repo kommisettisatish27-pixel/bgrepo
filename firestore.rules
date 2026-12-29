@@ -58,7 +58,9 @@ service cloud.firestore {
              request.auth.token.email.lower() in [
                'principal@bvcgroup.in',
                'tpo.bvce@bvcgroup.in',
-               'hod.cse@bvcgroup.in',
+               'head_cra@bvcgroup.in',
+               'ce.bvce@bvcgroup.in',
+               'hodcse.bvce@bvcgroup.in',
                'hod.aiml@bvcgroup.in',
                'hod.ece@bvcgroup.in',
                'hod.eee@bvcgroup.in',

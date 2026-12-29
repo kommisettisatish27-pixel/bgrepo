@@ -6,9 +6,11 @@ const GOOGLE_CERTS_URL =
 
 export const PRINCIPAL_EMAIL = 'principal@bvcgroup.in';
 export const PLACEMENT_EMAIL = 'tpo.bvce@bvcgroup.in';
+export const PLACEMENT_HEAD_EMAIL = 'head_cra@bvcgroup.in';
+export const EXAM_CELL_EMAIL = 'ce.bvce@bvcgroup.in';
 
 export const HOD_EMAIL_BY_BRANCH = Object.freeze({
-  'CSE': 'hod.cse@bvcgroup.in',
+  'CSE': 'hodcse.bvce@bvcgroup.in',
   'CSE (AI & ML)': 'hod.aiml@bvcgroup.in',
   'ECE': 'hod.ece@bvcgroup.in',
   'EEE': 'hod.eee@bvcgroup.in',
@@ -22,6 +24,8 @@ export const AUTHORITY_EMAILS = Object.freeze(
   new Set([
     PRINCIPAL_EMAIL,
     PLACEMENT_EMAIL,
+    PLACEMENT_HEAD_EMAIL,
+    EXAM_CELL_EMAIL,
     ...Object.values(HOD_EMAIL_BY_BRANCH)
   ])
 );
@@ -30,7 +34,8 @@ export const AUTHORITY_EMAILS = Object.freeze(
  * Returns the server-side allowlisted authority recipients notified on every new paid submission:
  *   1. Department HOD (for the candidate's branch; defaults to CSE HOD if branch is unlisted)
  *   2. Principal
- *   3. Placement Cell (TPO)
+ *   3. Placement Cell (TPO & CRA Head)
+ *   4. Examination Cell (CoE)
  */
 export function getAuthorityRecipientsForBranch(branch) {
   const cleanBranch = typeof branch === 'string' && branch.trim() ? branch.trim() : 'CSE';
@@ -38,7 +43,9 @@ export function getAuthorityRecipientsForBranch(branch) {
   return [
     { key: 'hod', role: `HOD (${cleanBranch})`, email: hodEmail },
     { key: 'principal', role: 'Principal', email: PRINCIPAL_EMAIL },
-    { key: 'placement', role: 'Placement Cell', email: PLACEMENT_EMAIL }
+    { key: 'placement', role: 'Placement Cell (TPO)', email: PLACEMENT_EMAIL },
+    { key: 'placement_head', role: 'Placement Cell (CRA Head)', email: PLACEMENT_HEAD_EMAIL },
+    { key: 'exam_cell', role: 'Examination Cell (CoE)', email: EXAM_CELL_EMAIL }
   ];
 }
 
