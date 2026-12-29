@@ -606,9 +606,9 @@ function company_form() {
     ${!currentUser ? `<div class="banner">💡 <b>Tip:</b> <button type="button" class="btn-chip" data-go="auth">Sign in with email →</button> to track all your requests in real-time. Guest submissions are also supported!</div>` : ''}
     <div class="card"><div class="grid">
     ${fld('Company name', 'company', `value="${esc(draft.company || '')}"`)}
-    ${fld('HR name', 'hrName', `value="${esc(draft.hrName || '')}"`)}
-    ${fld('HR work email', 'hr', `type="email" placeholder="hr@yourcompany.com" value="${esc(draft.hr || '')}"`)}
-    ${fld('HR phone (optional)', 'phone', `inputmode="tel" placeholder="10-digit mobile number" value="${esc(draft.phone || '')}"`)}
+    ${fld('HR / Requester name', 'hrName', `value="${esc(draft.hrName || '')}"`)}
+    ${fld('Email address (work or personal)', 'hr', `type="email" placeholder="name@gmail.com or hr@company.com" value="${esc(draft.hr || '')}"`)}
+    ${fld('Phone number (optional)', 'phone', `inputmode="tel" placeholder="10-digit mobile number" value="${esc(draft.phone || '')}"`)}
     ${fld('Student full name', 'name', `value="${esc(draft.name || '')}"`)}
     ${fld('Roll number', 'roll', `placeholder="e.g. 21221A0572" value="${esc(draft.roll || '')}"`)}
     <div><label>Branch</label><select id="branch">${['CSE', 'CSE (AI & ML)', 'ECE', 'EEE', 'MECH', 'CIVIL', 'IT'].map(b => `<option ${draft.branch === b ? 'selected' : ''}>${b}</option>`).join('')}</select></div>

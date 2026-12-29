@@ -1,10 +1,15 @@
 import {
+  getAuthorityRecipientsForBranch,
   isAllowlistedAuthorityEmail,
   safeEqual,
   verifyFirebaseIdToken
 } from './_lib/auth.js';
 import { fetchVerificationRequest } from './_lib/firestore.js';
-import { buildNotificationEmail, isValidEmailAddress } from './_lib/email-templates.js';
+import {
+  buildAuthorityAlertEmail,
+  buildNotificationEmail,
+  isValidEmailAddress
+} from './_lib/email-templates.js';
 
 const ALLOWED_EMAIL_TYPES = new Set(['received', 'approved', 'rejected']);
 const REQUEST_ID_RE = /^[A-Z0-9_-]{4,32}$/;
@@ -324,10 +329,61 @@ export function createSendEmailHandler({
       console.info(
         `[send-email] ${relayRes.duplicate ? 'DUPLICATE_SKIPPED' : 'SENT'} key=${idempotencyKey}`
       );
+
+      // For new paid applications, also notify Department HOD, Principal, and Placement Cell sequentially
+      // (sequential calls avoid LockService contention in Apps Script and log/dedup each recipient cleanly)
+      let authorities = null;
+      if (type === 'received') {
+        const recipients = getAuthorityRecipientsForBranch(record.branch);
+        authorities = { sent: 0, duplicates: 0, failed: 0 };
+        const submitterLower = email.to.toLowerCase();
+
+        for (const recipient of recipients) {
+          if (recipient.email.toLowerCase() === submitterLower) {
+            authorities.duplicates += 1;
+            continue;
+          }
+          const authKey = `${requestId}:received:authority:${recipient.key}`;
+          try {
+            const authEmail = buildAuthorityAlertEmail(record, recipient, { siteUrl: env.SITE_URL });
+            const authRelayRes = await callAppsScriptRelay(
+              webhookUrl,
+              {
+                secret: webhookSecret,
+                idempotencyKey: authKey,
+                requestId,
+                type: 'received',
+                to: authEmail.to,
+                subject: authEmail.subject,
+                htmlBody: authEmail.htmlBody,
+                textBody: authEmail.textBody,
+                meta: {
+                  roll: String(record.roll || ''),
+                  company: String(record.company || ''),
+                  decidedBy: recipient.role
+                }
+              },
+              { fetchImpl }
+            );
+            if (authRelayRes.duplicate) {
+              authorities.duplicates += 1;
+              console.info(`[send-email] DUPLICATE_SKIPPED key=${authKey}`);
+            } else {
+              authorities.sent += 1;
+              console.info(`[send-email] SENT key=${authKey}`);
+            }
+          } catch (authErr) {
+            authorities.failed += 1;
+            console.error(`[send-email] FAILED key=${authKey}:`, authErr.message);
+          }
+        }
+      }
+
       return sendJson(res, 200, {
         ok: true,
         duplicate: Boolean(relayRes.duplicate),
-        idempotencyKey
+        idempotencyKey,
+        ...(authorities ? { authorities } : {})
       });
     } catch (err) {
       console.error(`[send-email] FAILED key=${idempotencyKey}:`, err.message);

@@ -386,3 +386,106 @@ export function buildNotificationEmail(type, req, { siteUrl = process.env.SITE_U
 
   throw new Error(`Unsupported email notification type: ${type}`);
 }
+
+/**
+ * Builds the internal notification email sent simultaneously to:
+ *   - Department HOD (matched to candidate branch)
+ *   - Principal
+ *   - Placement Cell (TPO)
+ * whenever a new paid verification application is submitted.
+ * Intentionally omits the applicant's private trackingCode.
+ */
+export function buildAuthorityAlertEmail(req, recipient, { siteUrl = process.env.SITE_URL } = {}) {
+  const baseUrl = sanitizeSiteUrl(siteUrl);
+  const hodPortalUrl = `${baseUrl}/hod`;
+  const roleLabel = sanitizeHeaderText(recipient?.role || 'College Authority', 60);
+  const to = String(recipient?.email || '').trim();
+  if (!isValidEmailAddress(to)) {
+    throw new Error('Invalid authority recipient email address.');
+  }
+
+  const studentRoll = sanitizeHeaderText(req.roll || 'Candidate', 24);
+  const requestId = sanitizeHeaderText(req.id || '', 32);
+  const branch = sanitizeHeaderText(req.branch || 'General', 40);
+  const amountText = req.amount ? `₹${Number(req.amount).toLocaleString('en-IN')} INR` : '₹500 INR';
+  const paymentRef = req.utr || req.paymentOrderId || 'Confirmed';
+  const submittedAt = formatDateIST(req.createdAt);
+
+  const subject = sanitizeHeaderText(
+    `[BVC Verify] New Request (${branch}) – ${studentRoll} (${requestId})`
+  );
+
+  const rows = [
+    ['Request ID', req.id || 'N/A'],
+    ['Student Name', req.name || 'N/A'],
+    ['Roll Number', req.roll || 'N/A'],
+    ['Branch / Dept.', req.branch || 'N/A'],
+    ['Year of Passing', req.year || 'N/A'],
+    ['Verification Scope', formatTypes(req.types)],
+    ['Company / Organization', req.company || 'N/A'],
+    ['Requester Name', req.hrName || 'N/A'],
+    ['Requester Email', req.hrEmail || 'N/A'],
+    ...(req.hrPhone ? [['Requester Phone', req.hrPhone]] : []),
+    ['Payment Confirmed', `${amountText} (${paymentRef})`],
+    ['Submitted On', submittedAt]
+  ];
+
+  const detailsHtml = rows
+    .map(
+      ([label, val], idx) => `
+        <tr>
+          <td style="padding:10px 14px;font-size:13px;font-weight:600;color:#666666;border-bottom:${idx === rows.length - 1 ? '0' : '1px solid #E8E4DB'};width:38%;vertical-align:top;">${escapeHtml(label)}</td>
+          <td style="padding:10px 14px;font-size:13px;color:#2D2D2D;border-bottom:${idx === rows.length - 1 ? '0' : '1px solid #E8E4DB'};vertical-align:top;word-break:break-word;">${escapeHtml(val)}</td>
+        </tr>`
+    )
+    .join('');
+
+  const htmlBody = wrapLayout({
+    preheader: `New paid verification request ${requestId} for ${req.name} (${studentRoll}, ${branch}) is awaiting review.`,
+    badgeText: 'Action Required • New Paid Request',
+    badgeBg: '#FFF1D6',
+    badgeColor: '#8A5A00',
+    headline: 'New verification request awaiting review',
+    greeting: `Dear ${roleLabel},`,
+    introHtml: `A new academic background verification request for <strong>${escapeHtml(req.name || 'a student')}</strong> (Roll No: <strong>${escapeHtml(req.roll || 'N/A')}</strong>, <strong>${escapeHtml(branch)}</strong>) has been submitted with payment confirmed and is awaiting review in the HOD Portal.`,
+    highlightHtml: `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#E3F4E4;border:1px solid #4CAF50;border-radius:10px;margin:14px 0;">
+        <tr>
+          <td style="padding:12px 16px;font-size:13px;color:#1B5E20;">
+            <strong>Payment Confirmed:</strong> ${escapeHtml(amountText)} &nbsp;|&nbsp; Reference: <strong style="font-family:monospace;">${escapeHtml(paymentRef)}</strong>
+          </td>
+        </tr>
+      </table>`,
+    detailsHtml,
+    ctaLabel: 'Open HOD Portal to Review',
+    ctaUrl: hodPortalUrl,
+    footerNote: 'Sign in at the HOD Portal with your verified official college email address to approve or reject this request. An automated decision email will be sent to the requester.'
+  });
+
+  const textBody = [
+    'BVC Verify - New Verification Request Awaiting Review',
+    '',
+    `Dear ${roleLabel},`,
+    '',
+    `A new paid verification request has been submitted for ${req.name} (${req.roll}, ${branch}).`,
+    '',
+    `Request ID: ${req.id}`,
+    `Student Name: ${req.name}`,
+    `Roll Number: ${req.roll}`,
+    `Branch: ${req.branch}`,
+    `Year of Passing: ${req.year}`,
+    `Scope: ${formatTypes(req.types)}`,
+    `Company / Organization: ${req.company}`,
+    `Requester Name: ${req.hrName}`,
+    `Requester Email: ${req.hrEmail}`,
+    ...(req.hrPhone ? [`Requester Phone: ${req.hrPhone}`] : []),
+    `Payment Confirmed: ${amountText} (${paymentRef})`,
+    `Submitted On: ${submittedAt}`,
+    '',
+    `Review in HOD Portal: ${hodPortalUrl}`,
+    '',
+    'BVC Engineering College (Autonomous), Odalarevu'
+  ].join('\n');
+
+  return { to, subject, htmlBody, textBody };
+}

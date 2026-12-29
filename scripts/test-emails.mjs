@@ -251,20 +251,21 @@ test('verifyFirebaseIdToken validates RSA-256 signature and rejects tampered/exp
   );
 });
 
-test('API Scenario 1: Application Received succeeds with matching trackingCode & rejects mismatch/non-pending', async () => {
+test('API Scenario 1: Application Received supports personal Gmail, notifies applicant + HOD + Principal + Placement Cell, rejects mismatch', async () => {
   __resetRateLimitForTests();
-  let relayPayload = null;
+  const sentPayloads = [];
   const handler = createSendEmailHandler({
     getEnv: () => TEST_ENV,
-    fetchRequestImpl: async () => baseRecord({ status: 'pending' }),
+    fetchRequestImpl: async () =>
+      baseRecord({ status: 'pending', branch: 'ECE', hrEmail: 'applicant.user@gmail.com' }),
     fetchImpl: async (url, opts) => {
       assert.equal(url, TEST_ENV.APPS_SCRIPT_WEBHOOK_URL);
-      relayPayload = JSON.parse(opts.body);
+      sentPayloads.push(JSON.parse(opts.body));
       return new Response(JSON.stringify({ ok: true, duplicate: false }), { status: 200 });
     }
   });
 
-  // Valid received request
+  // Valid received request with personal Gmail address
   const resOk = mockRes();
   await handler(
     {
@@ -277,8 +278,62 @@ test('API Scenario 1: Application Received succeeds with matching trackingCode &
   assert.equal(resOk.statusCode, 200);
   assert.equal(resOk.json().ok, true);
   assert.equal(resOk.json().idempotencyKey, 'BVC-TEST01:received');
-  assert.equal(relayPayload.secret, TEST_ENV.EMAIL_WEBHOOK_SECRET);
-  assert.equal(relayPayload.to, 'priya.hr@infosys.com');
+  assert.deepEqual(resOk.json().authorities, { sent: 3, duplicates: 0, failed: 0 });
+
+  // Verify 4 emails dispatched: submitter + ECE HOD + Principal + Placement Cell
+  assert.equal(sentPayloads.length, 4);
+  assert.equal(sentPayloads[0].to, 'applicant.user@gmail.com');
+  assert.equal(sentPayloads[0].secret, TEST_ENV.EMAIL_WEBHOOK_SECRET);
+  assert.match(sentPayloads[0].htmlBody, /ABCDE12345/);
+
+  assert.equal(sentPayloads[1].to, 'hod.ece@bvcgroup.in');
+  assert.equal(sentPayloads[1].idempotencyKey, 'BVC-TEST01:received:authority:hod');
+  assert.equal(sentPayloads[2].to, 'principal@bvcgroup.in');
+  assert.equal(sentPayloads[2].idempotencyKey, 'BVC-TEST01:received:authority:principal');
+  assert.equal(sentPayloads[3].to, 'tpo.bvce@bvcgroup.in');
+  assert.equal(sentPayloads[3].idempotencyKey, 'BVC-TEST01:received:authority:placement');
+
+  // Authority alert emails must link to /hod and must NOT leak trackingCode
+  for (const authMsg of sentPayloads.slice(1)) {
+    assert.equal(authMsg.type, 'received');
+    assert.match(authMsg.htmlBody, /\/hod/);
+    assert.doesNotMatch(authMsg.htmlBody, /ABCDE12345/);
+    assert.doesNotMatch(authMsg.textBody, /ABCDE12345/);
+    assert.match(authMsg.htmlBody, /applicant\.user@gmail\.com/);
+    assert.doesNotMatch(authMsg.htmlBody, /gram|anujbots/i);
+  }
+
+  // Partial authority failure does not break applicant confirmation
+  let callNum = 0;
+  const partialFailHandler = createSendEmailHandler({
+    getEnv: () => TEST_ENV,
+    fetchRequestImpl: async () =>
+      baseRecord({ status: 'pending', branch: 'CSE', hrEmail: 'normal@gmail.com' }),
+    fetchImpl: async (_url, opts) => {
+      callNum += 1;
+      const body = JSON.parse(opts.body);
+      if (body.to === 'principal@bvcgroup.in') {
+        return new Response(
+          JSON.stringify({ ok: false, code: 'QUOTA_EXCEEDED', error: 'Quota exceeded' }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ ok: true, duplicate: false }), { status: 200 });
+    }
+  });
+  const resPartial = mockRes();
+  await partialFailHandler(
+    {
+      method: 'POST',
+      headers: { origin: TEST_ENV.SITE_URL },
+      body: { type: 'received', requestId: 'BVC-TEST01', trackingCode: 'ABCDE12345' }
+    },
+    resPartial
+  );
+  assert.equal(resPartial.statusCode, 200);
+  assert.equal(resPartial.json().ok, true);
+  assert.deepEqual(resPartial.json().authorities, { sent: 2, duplicates: 0, failed: 1 });
+  assert.equal(callNum, 4);
 
   // Wrong tracking code rejected
   const resBadCode = mockRes();
@@ -401,6 +456,8 @@ test('API Scenario 2 & 3: Approved/Rejected enforce verified authority auth, sta
   assert.equal(captured[1].idempotencyKey, 'BVC-REJ001:rejected');
   assert.match(captured[1].htmlBody, /Marks mismatch/);
   assert.match(captured[1].textBody, /Marks mismatch/);
+  // Decision emails go strictly to the submitter (no extra authority fan-out)
+  assert.equal(captured.length, 2);
 });
 
 test('API handles duplicate skip, transient retry, quota exceeded, CORS, HTTP methods, and missing env', async () => {
@@ -421,14 +478,17 @@ test('API handles duplicate skip, transient retry, quota exceeded, CORS, HTTP me
   assert.equal(resDup.statusCode, 200);
   assert.equal(resDup.json().duplicate, true);
 
-  // Transient error retries once and succeeds
-  let attempts = 0;
+  // Transient error retries once and succeeds (applicant + 3 authority alerts)
+  let applicantAttempts = 0;
   const retryHandler = createSendEmailHandler({
     getEnv: () => TEST_ENV,
     fetchRequestImpl: async () => baseRecord({ status: 'pending' }),
-    fetchImpl: async () => {
-      attempts += 1;
-      if (attempts === 1) return new Response('Temporary error', { status: 503 });
+    fetchImpl: async (_url, opts) => {
+      const payload = JSON.parse(opts.body);
+      if (payload.idempotencyKey === 'BVC-TEST01:received') {
+        applicantAttempts += 1;
+        if (applicantAttempts === 1) return new Response('Temporary error', { status: 503 });
+      }
       return new Response(JSON.stringify({ ok: true, duplicate: false }), { status: 200 });
     }
   });
@@ -437,8 +497,9 @@ test('API handles duplicate skip, transient retry, quota exceeded, CORS, HTTP me
     { method: 'POST', headers: {}, body: { type: 'received', requestId: 'BVC-TEST01', trackingCode: 'ABCDE12345' } },
     resRetry
   );
-  assert.equal(attempts, 2);
+  assert.equal(applicantAttempts, 2);
   assert.equal(resRetry.statusCode, 200);
+  assert.deepEqual(resRetry.json().authorities, { sent: 3, duplicates: 0, failed: 0 });
 
   // Quota exceeded returns 429 without retry
   let quotaAttempts = 0;

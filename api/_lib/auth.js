@@ -4,20 +4,43 @@ const DEFAULT_PROJECT_ID = 'bvccollege-odalarevu';
 const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
+export const PRINCIPAL_EMAIL = 'principal@bvcgroup.in';
+export const PLACEMENT_EMAIL = 'tpo.bvce@bvcgroup.in';
+
+export const HOD_EMAIL_BY_BRANCH = Object.freeze({
+  'CSE': 'hod.cse@bvcgroup.in',
+  'CSE (AI & ML)': 'hod.aiml@bvcgroup.in',
+  'ECE': 'hod.ece@bvcgroup.in',
+  'EEE': 'hod.eee@bvcgroup.in',
+  'MECH': 'hod.mech@bvcgroup.in',
+  'CIVIL': 'hod.civil@bvcgroup.in',
+  'IT': 'hod.it@bvcgroup.in'
+});
+
 // Strict allowlist of official college authority emails (must match firestore.rules & js/firebase.js)
 export const AUTHORITY_EMAILS = Object.freeze(
   new Set([
-    'principal@bvcgroup.in',
-    'tpo.bvce@bvcgroup.in',
-    'hod.cse@bvcgroup.in',
-    'hod.aiml@bvcgroup.in',
-    'hod.ece@bvcgroup.in',
-    'hod.eee@bvcgroup.in',
-    'hod.mech@bvcgroup.in',
-    'hod.civil@bvcgroup.in',
-    'hod.it@bvcgroup.in'
+    PRINCIPAL_EMAIL,
+    PLACEMENT_EMAIL,
+    ...Object.values(HOD_EMAIL_BY_BRANCH)
   ])
 );
+
+/**
+ * Returns the server-side allowlisted authority recipients notified on every new paid submission:
+ *   1. Department HOD (for the candidate's branch; defaults to CSE HOD if branch is unlisted)
+ *   2. Principal
+ *   3. Placement Cell (TPO)
+ */
+export function getAuthorityRecipientsForBranch(branch) {
+  const cleanBranch = typeof branch === 'string' && branch.trim() ? branch.trim() : 'CSE';
+  const hodEmail = HOD_EMAIL_BY_BRANCH[cleanBranch] || HOD_EMAIL_BY_BRANCH['CSE'];
+  return [
+    { key: 'hod', role: `HOD (${cleanBranch})`, email: hodEmail },
+    { key: 'principal', role: 'Principal', email: PRINCIPAL_EMAIL },
+    { key: 'placement', role: 'Placement Cell', email: PLACEMENT_EMAIL }
+  ];
+}
 
 let certCache = {
   certs: null,
