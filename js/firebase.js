@@ -41,8 +41,6 @@ export const auth = getAuth(app);
 export const db = getFirestore(app);
 
 // Authentication Helpers
-export const isBvcEmail = email => /@bvcgroup\.in$/i.test(email || '');
-
 export const AUTHORITY_EMAILS = {
   principal: 'principal@bvcgroup.in',
   placement: 'tpo.bvce@bvcgroup.in',
@@ -56,6 +54,22 @@ export const AUTHORITY_EMAILS = {
     'IT': 'hod.it@bvcgroup.in'
   }
 };
+
+// Strict allowlist of official college authority emails (student @bvcgroup.in mails are NOT included)
+const AUTHORITY_ROLE_MAP = Object.freeze({
+  [AUTHORITY_EMAILS.principal.toLowerCase()]: 'principal',
+  [AUTHORITY_EMAILS.placement.toLowerCase()]: 'placement',
+  ...Object.fromEntries(
+    Object.values(AUTHORITY_EMAILS.hods).map(e => [e.toLowerCase(), 'hod'])
+  )
+});
+
+export const getAuthorityRole = email => {
+  const normalized = (email || '').trim().toLowerCase();
+  return AUTHORITY_ROLE_MAP[normalized] || null;
+};
+
+export const isAuthorityEmail = email => Boolean(getAuthorityRole(email));
 
 export function getAuthorityRecipients(branch) {
   const hodEmail = AUTHORITY_EMAILS.hods[branch] || AUTHORITY_EMAILS.hods['CSE'];
@@ -86,15 +100,11 @@ export async function signUpUser(email, password, displayName, companyName, bran
     console.warn("Could not send email verification immediately:", err);
   }
 
-  // Determine role based on email domain
-  const isAuthority = isBvcEmail(cleanEmail);
-  let role = 'company';
-  if (isAuthority) {
-    const lower = cleanEmail.toLowerCase();
-    if (lower.includes('principal')) role = 'principal';
-    else if (lower.includes('tpo') || lower.includes('placement')) role = 'placement';
-    else role = 'hod';
-  }
+  // Assign authority role ONLY for explicitly allowlisted & verified college authority emails
+  // (student @bvcgroup.in addresses default to standard 'company' role)
+  const authorityRole = getAuthorityRole(cleanEmail);
+  const isAuthority = Boolean(authorityRole);
+  const role = (isAuthority && user.emailVerified) ? authorityRole : 'company';
 
   // Create user profile in Firestore
   const userRef = doc(db, "users", user.uid);
@@ -124,6 +134,10 @@ export async function resendVerificationEmail() {
 export async function checkEmailVerified() {
   if (!auth.currentUser) return false;
   await auth.currentUser.reload();
+  if (auth.currentUser.emailVerified) {
+    // Force ID token refresh so Firestore security rules immediately see email_verified: true
+    await auth.currentUser.getIdToken(true);
+  }
   return auth.currentUser.emailVerified;
 }
 
@@ -132,23 +146,26 @@ export async function signInUser(email, password) {
   const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
   const user = credential.user;
   const userRef = doc(db, "users", user.uid);
-  const isAuthority = isBvcEmail(user.email);
-  const authorityRole = user.email.toLowerCase().includes('principal') ? 'principal' : (user.email.toLowerCase().includes('tpo') ? 'placement' : 'hod');
+  const authorityRole = getAuthorityRole(user.email);
+  const isAuthority = Boolean(authorityRole);
+  const effectiveRole = (isAuthority && user.emailVerified) ? authorityRole : 'company';
   let profile = {
     uid: user.uid,
     email: user.email,
     displayName: user.displayName || "",
-    role: isAuthority ? authorityRole : 'company'
+    role: effectiveRole
   };
 
   try {
     const snap = await getDoc(userRef);
     if (snap.exists()) {
       profile = snap.data();
-      if (isAuthority && profile.role === 'company') {
-        profile.role = authorityRole;
+      // Sync role strictly against the verified authority allowlist
+      // (also downgrades student @bvcgroup.in accounts previously saved as 'hod')
+      if (profile.role !== effectiveRole) {
+        profile.role = effectiveRole;
         try {
-          await setDoc(userRef, { role: authorityRole }, { merge: true });
+          await setDoc(userRef, { role: effectiveRole }, { merge: true });
         } catch (e) {
           console.warn("Could not update role in doc:", e);
         }
@@ -159,7 +176,7 @@ export async function signInUser(email, password) {
         email: user.email,
         displayName: user.displayName || "",
         companyName: isAuthority ? "BVC Engineering College" : "",
-        role: isAuthority ? authorityRole : 'company',
+        role: effectiveRole,
         createdAt: serverTimestamp()
       };
       await setDoc(userRef, profile);
@@ -182,26 +199,26 @@ export async function resetUserPassword(email) {
 export function subscribeAuth(callback) {
   return onAuthStateChanged(auth, async (user) => {
     if (user) {
+      const authorityRole = getAuthorityRole(user.email);
+      const isAuthority = Boolean(authorityRole);
+      const effectiveRole = (isAuthority && user.emailVerified) ? authorityRole : "company";
       try {
         const snap = await getDoc(doc(db, "users", user.uid));
         let profile = snap.exists() ? snap.data() : null;
-        const isAuthority = isBvcEmail(user.email);
-        const authorityRole = user.email.toLowerCase().includes('principal') ? 'principal' : (user.email.toLowerCase().includes('tpo') ? 'placement' : 'hod');
         if (!profile) {
           profile = {
             uid: user.uid,
             email: user.email,
             displayName: user.displayName || "",
             companyName: isAuthority ? "BVC Engineering College" : "",
-            role: isAuthority ? authorityRole : "company"
+            role: effectiveRole
           };
-        } else if (isAuthority && profile.role === 'company') {
-          profile.role = authorityRole;
+        } else if (profile.role !== effectiveRole) {
+          profile.role = effectiveRole;
         }
         callback(user, profile);
       } catch (err) {
-        const isAuthority = isBvcEmail(user.email);
-        callback(user, { uid: user.uid, email: user.email, role: isAuthority ? "hod" : "company" });
+        callback(user, { uid: user.uid, email: user.email, role: effectiveRole });
       }
     } else {
       callback(null, null);

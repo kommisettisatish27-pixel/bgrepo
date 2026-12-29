@@ -7,7 +7,7 @@ import {
   resetUserPassword,
   resendVerificationEmail,
   checkEmailVerified,
-  isBvcEmail,
+  isAuthorityEmail,
   AUTHORITY_EMAILS,
   getAuthorityRecipients,
   subscribeAuth,
@@ -185,11 +185,15 @@ subscribeAuth((user, profile) => {
   render();
 });
 
+function isVerifiedAuthority(user) {
+  return Boolean(user && isAuthorityEmail(user.email) && user.emailVerified);
+}
+
 function updateAcctHeader() {
   const acct = document.getElementById('acct');
   if (!acct) return;
   if (currentUser) {
-    const isAuthority = isBvcEmail(currentUser.email) || ['hod', 'principal', 'placement', 'reviewer'].includes(userProfile?.role);
+    const isAuthority = isVerifiedAuthority(currentUser);
     const roleTag = isAuthority ? ' (HOD / College Authority)' : '';
     const name = (userProfile?.displayName || userProfile?.companyName || currentUser.email.split('@')[0]) + roleTag;
     acct.innerHTML = `<span class="who" title="${esc(currentUser.email)}">👤 ${esc(name)}</span><button class="btn sm o" data-a="signout">Sign Out</button>`;
@@ -201,7 +205,7 @@ function updateAcctHeader() {
 function updateTabs() {
   const nav = document.getElementById('tabs');
   if (!nav) return;
-  const isAuthority = currentUser && (isBvcEmail(currentUser.email) || ['hod', 'principal', 'placement', 'reviewer'].includes(userProfile?.role));
+  const isAuthority = isVerifiedAuthority(currentUser);
 
   let roleBtn = '';
   if (isAuthority) {
@@ -433,26 +437,43 @@ function hodView() {
         <h2>HOD &amp; College Authority Portal</h2>
         <p class="sub">Exclusive portal for Department HODs, Principal, and Training &amp; Placement Officers.</p>
         <div class="banner" style="text-align:left;margin:18px 0;font-size:13px">
-          🔒 <b>Authentication Required:</b> Please sign in with your official <b>@bvcgroup.in</b> faculty email address to view and approve verification requests.
+          🔒 <b>Authentication Required:</b> Please sign in with an authorized official HOD, Principal, or Placement Cell email address to view and approve verification requests. Student accounts are not permitted.
         </div>
-        <button class="btn" style="width:100%" data-go="auth">Sign In with @bvcgroup.in Account →</button>
+        <button class="btn" style="width:100%" data-go="auth">Sign In with Official Authority Account →</button>
       </div>
     `;
   }
 
-  const isAuth = isBvcEmail(currentUser.email) || ['hod', 'principal', 'placement', 'reviewer'].includes(userProfile?.role);
-  if (!isAuth) {
+  const isAllowlisted = isAuthorityEmail(currentUser.email);
+  if (!isAllowlisted) {
     return `
       <div class="card" style="max-width:520px;margin:30px auto;text-align:center;padding:36px 24px">
         <div style="width:64px;height:64px;border-radius:50%;background:var(--err-l);color:var(--err);display:flex;align-items:center;justify-content:center;margin:0 auto 16px;font-size:30px;font-weight:700">✕</div>
         <h2>Access Restricted</h2>
         <p class="sub">You are signed in as <b>${esc(currentUser.email)}</b>.</p>
         <div class="banner" style="background:var(--err-l);border-color:var(--err);color:var(--err);margin:16px 0;text-align:left;font-size:13px">
-          ⚠️ This portal requires an authenticated <b>@bvcgroup.in</b> domain account (Department HOD, Principal, or Placement Cell).
+          ⚠️ This portal is restricted strictly to authorized official college authority accounts (Department HODs, Principal, or Placement Cell). Student and general <b>@bvcgroup.in</b> emails do not have HOD access.
         </div>
         <div class="row" style="justify-content:center;gap:10px;margin-top:16px">
           <button class="btn o sm" data-a="signout">Sign Out / Switch Account</button>
           <button class="btn sm" data-go="home">Return Home</button>
+        </div>
+      </div>
+    `;
+  }
+
+  if (!currentUser.emailVerified) {
+    return `
+      <div class="card" style="max-width:520px;margin:30px auto;text-align:center;padding:36px 24px">
+        <h2>Verify Your Official Email</h2>
+        <p class="sub">You are signed in as <b>${esc(currentUser.email)}</b>.</p>
+        <div class="banner" style="text-align:left;margin:16px 0;font-size:13px">
+          🔒 Please verify ownership of this official authority mailbox before accessing candidate records. Check your inbox (and spam folder) and click the verification link.
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">
+          <button class="btn" data-a="doCheckVerify" ${busy ? 'disabled' : ''}>${busy ? 'Checking...' : "I've Verified My Email ✓"}</button>
+          <button class="btn o" data-a="doResendVerify" ${busy ? 'disabled' : ''}>${busy ? 'Sending...' : 'Resend Verification Email'}</button>
+          <button class="btn-link" data-a="signout">Sign Out</button>
         </div>
       </div>
     `;
@@ -652,8 +673,7 @@ async function loadMyRequests() {
 
 function startAuthorityListener() {
   if (authorityUnsub) { authorityUnsub(); authorityUnsub = null; }
-  const isAuth = currentUser && (isBvcEmail(currentUser.email) || ['hod', 'principal', 'placement', 'reviewer'].includes(userProfile?.role));
-  if (!isAuth) return;
+  if (!isVerifiedAuthority(currentUser)) return;
   busy = true;
   render();
   authorityUnsub = subscribeAuthorityRequests(
@@ -1002,10 +1022,9 @@ function bind() {
       if (!email || !pw) { er.textContent = 'Please enter both email and password.'; return; }
       busy = true; render();
       try {
-        const res = await signInUser(email, pw);
+        await signInUser(email, pw);
         busy = false;
-        const isAuth = isBvcEmail(email) || ['hod', 'principal', 'placement', 'reviewer'].includes(res?.profile?.role);
-        goto(isAuth ? 'hod' : 'company');
+        goto(isAuthorityEmail(email) ? 'hod' : 'company');
       } catch (err) {
         busy = false;
         render();
@@ -1081,7 +1100,7 @@ function bind() {
         busy = false;
         if (verified) {
           alert('🎉 Email verified successfully!');
-          goto('company');
+          goto(isAuthorityEmail(currentUser?.email) ? 'hod' : 'company');
         } else {
           alert('Email is not verified yet. Please click the link sent to your inbox and try again.');
           render();

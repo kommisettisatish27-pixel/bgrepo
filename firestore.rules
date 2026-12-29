@@ -52,12 +52,25 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    function isAuthorityEmail() {
+      return isAuthenticated() &&
+             request.auth.token.email is string &&
+             request.auth.token.email.lower() in [
+               'principal@bvcgroup.in',
+               'tpo.bvce@bvcgroup.in',
+               'hod.cse@bvcgroup.in',
+               'hod.aiml@bvcgroup.in',
+               'hod.ece@bvcgroup.in',
+               'hod.eee@bvcgroup.in',
+               'hod.mech@bvcgroup.in',
+               'hod.civil@bvcgroup.in',
+               'hod.it@bvcgroup.in'
+             ];
+    }
+
     function isCollegeAuthority() {
-      return isAuthenticated() && (
-        request.auth.token.email.matches('.*@bvcgroup[.]in$') ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['reviewer', 'hod', 'principal', 'placement'])
-      );
+      return isAuthorityEmail() &&
+             request.auth.token.email_verified == true;
     }
 
     function isValidEmail(email) {
@@ -130,36 +143,39 @@ service cloud.firestore {
 
     // User profiles collection
     match /users/{userId} {
-      // Users can only read their own profile; college authorities can inspect
-      allow read: if isOwner(userId) || isCollegeAuthority();
+      // Users can only read their own profile (prevents PII exposure)
+      allow read: if isOwner(userId);
 
-      // Authenticated users can create profile; only @bvcgroup.in users can claim college authority roles
+      // Authenticated users can create profile; only verified allowlisted authority emails can claim college authority roles
       allow create: if isOwner(userId) &&
                        isValidUser(request.resource.data) &&
+                       request.resource.data.email.lower() == request.auth.token.email.lower() &&
                        (request.resource.data.role == 'company' ||
-                        (request.resource.data.role in ['reviewer', 'hod', 'principal', 'placement'] && request.auth.token.email.matches('.*@bvcgroup[.]in$')));
+                        (isCollegeAuthority() && request.resource.data.role in ['reviewer', 'hod', 'principal', 'placement']));
 
-      // Updates can only be made by the user themselves without changing immutable fields (uid, createdAt)
-      // Only @bvcgroup.in faculty can update their role to authority roles
+      // Updates can only be made by the owner without changing immutable fields (uid, email, createdAt)
+      // Non-authorities may keep their role or downgrade to 'company'; only verified allowlisted emails can hold authority roles
       allow update: if isOwner(userId) &&
                        isValidUser(request.resource.data) &&
-                       areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+                       areImmutableFieldsUnchanged(['uid', 'email', 'createdAt']) &&
                        (request.resource.data.role == resource.data.role ||
-                        (request.resource.data.role in ['reviewer', 'hod', 'principal', 'placement'] && request.auth.token.email.matches('.*@bvcgroup[.]in$')));
+                        request.resource.data.role == 'company' ||
+                        (isCollegeAuthority() && request.resource.data.role in ['reviewer', 'hod', 'principal', 'placement']));
 
       allow delete: if false;
     }
 
     // Verification Requests collection
     match /verification_requests/{requestId} {
-      // Authenticated creators can read their own requests; college authorities can read all
+      // Authenticated creators can read their own requests; verified authorities can read all
       // Public / guest status tracking allowed if querying document with matching trackingCode
       allow get: if (isAuthenticated() && (resource.data.createdByUid == request.auth.uid || isCollegeAuthority())) ||
                     (resource.data.trackingCode == request.auth.token.trackingCode || resource.data.id == requestId);
 
+      // Verified authorities can list all; standard users can only list their own submissions
       allow list: if isAuthenticated() && (
         isCollegeAuthority() ||
-        (request.query.limit <= 50)
+        (resource.data.createdByUid == request.auth.uid && request.query.limit <= 50)
       );
 
       // Authenticated users or unauthenticated guest submitters can submit a new valid request
