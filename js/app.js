@@ -26,6 +26,11 @@ import {
   openGramCheckoutPopup
 } from './gateway.js';
 
+import {
+  notifyApplicationReceived,
+  notifyApplicationDecision
+} from './notifications.js';
+
 const TYPES = [
   { id: 'degree', t: 'Degree & course completion', d: 'Confirms the degree was awarded' },
   { id: 'marks', t: 'Marks & CGPA', d: 'Semester-wise grades and final CGPA' },
@@ -818,6 +823,11 @@ async function handlePaymentCompleted(p) {
     });
     sent = res;
     trackIn = { id: res.id, code: res.trackingCode };
+    try {
+      await notifyApplicationReceived(res.id, res.trackingCode);
+    } catch (emailErr) {
+      console.warn('Application confirmation email failed:', emailErr.message);
+    }
     currentGramOrder = null;
     draft = {};
     busy = false;
@@ -879,6 +889,11 @@ async function submitReq() {
     });
     sent = res;
     trackIn = { id: res.id, code: res.trackingCode };
+    try {
+      await notifyApplicationReceived(res.id, res.trackingCode);
+    } catch (emailErr) {
+      console.warn('Application confirmation email failed:', emailErr.message);
+    }
     draft = {};
     busy = false;
     step = 3;
@@ -1157,7 +1172,14 @@ function bind() {
       const signer = signerInput && signerInput.value.trim() ? signerInput.value.trim() : (userProfile?.displayName || userProfile?.role?.toUpperCase() || 'HOD / College Authority');
       busy = true; render();
       try {
-        await reviewRequest(reqId, isApprove ? 'approved' : 'rejected', remark, signer);
+        const decision = isApprove ? 'approved' : 'rejected';
+        await reviewRequest(reqId, decision, remark, signer);
+        try {
+          await notifyApplicationDecision(decision, reqId, auth.currentUser);
+        } catch (emailErr) {
+          console.warn('Decision email notification failed:', emailErr.message);
+          alert(`Request marked as ${decision.toUpperCase()}, but the HR notification email could not be sent: ${emailErr.message}`);
+        }
         await loadAuthorityRequests();
       } catch (err) {
         alert('Failed to update request: ' + err.message);

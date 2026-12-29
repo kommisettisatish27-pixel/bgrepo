@@ -1,0 +1,13 @@
+{
+  "name": "bvc-verify",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "BVC Verify academic background verification portal",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test:emails": "node --test scripts/test-emails.mjs"
+  }
+}
