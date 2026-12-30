@@ -317,7 +317,13 @@ function updateTabs() {
   });
 
   // Slide the persistent Liquid Glass droplet smoothly to the active tab
-  requestAnimationFrame(() => positionLiquidThumb(nav));
+  requestAnimationFrame(() => {
+    positionLiquidThumb(nav);
+    const active = nav.querySelector('button.on');
+    if (active && nav.scrollWidth > nav.clientWidth + 2) {
+      active.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', inline: 'nearest', block: 'nearest' });
+    }
+  });
 }
 
 document.getElementById('tabs').onclick = e => {
