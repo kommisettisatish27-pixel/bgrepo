@@ -200,42 +200,124 @@ function isVerifiedAuthority(user) {
   return Boolean(user && isAuthorityEmail(user.email) && user.emailVerified);
 }
 
+let lastAcctKey = null;
 function updateAcctHeader() {
   const acct = document.getElementById('acct');
   if (!acct) return;
+  let key = 'guest';
+  let html = `<button class="btn sm o" data-go="auth">Sign In</button>`;
   if (currentUser) {
     const isAuthority = isVerifiedAuthority(currentUser);
     const roleTag = isAuthority ? ' (HOD / College Authority)' : '';
     const name = (userProfile?.displayName || userProfile?.companyName || currentUser.email.split('@')[0]) + roleTag;
-    acct.innerHTML = `<span class="who" title="${esc(currentUser.email)}">👤 ${esc(name)}</span><button class="btn sm o" data-a="signout">Sign Out</button>`;
-  } else {
-    acct.innerHTML = `<button class="btn sm o" data-go="auth">Sign In</button>`;
+    key = `user:${currentUser.uid}:${name}`;
+    html = `<span class="who" title="${esc(currentUser.email)}">👤 ${esc(name)}</span><button class="btn sm o" data-a="signout">Sign Out</button>`;
   }
+  if (key !== lastAcctKey) {
+    acct.innerHTML = html;
+    lastAcctKey = key;
+  }
+}
+
+const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let lastSegRect = null;
+
+function positionLiquidThumb(container, { instant = false, fromRect = null } = {}) {
+  if (!container) return null;
+  let thumb = container.querySelector('.lg-thumb');
+  if (!thumb) {
+    thumb = document.createElement('span');
+    thumb.className = 'lg-thumb';
+    thumb.setAttribute('aria-hidden', 'true');
+    container.prepend(thumb);
+  }
+  container.classList.add('lg-ready');
+
+  const active = container.querySelector('button.on');
+  if (!active) {
+    thumb.style.opacity = '0';
+    return null;
+  }
+
+  const target = {
+    x: active.offsetLeft,
+    y: active.offsetTop,
+    w: active.offsetWidth,
+    h: active.offsetHeight
+  };
+  if (target.w === 0 || target.h === 0) return null;
+
+  const applyRect = (r, isInstant) => {
+    thumb.classList.toggle('lg-instant', isInstant);
+    thumb.style.width = `${r.w}px`;
+    thumb.style.height = `${r.h}px`;
+    thumb.style.transform = `translate3d(${r.x}px, ${r.y}px, 0)`;
+    thumb.style.opacity = '1';
+  };
+
+  if (instant || !thumb.dataset.lgInit) {
+    if (fromRect && !prefersReducedMotion) {
+      applyRect(fromRect, true);
+      void thumb.offsetWidth;
+      thumb.classList.add('lg-moving');
+      applyRect(target, false);
+      clearTimeout(thumb._mvTimer);
+      thumb._mvTimer = setTimeout(() => thumb.classList.remove('lg-moving'), 420);
+    } else {
+      applyRect(target, true);
+      void thumb.offsetWidth;
+      thumb.classList.remove('lg-instant');
+    }
+    thumb.dataset.lgInit = '1';
+    thumb.dataset.lgX = String(target.x);
+    return target;
+  }
+
+  const prevX = Number(thumb.dataset.lgX || target.x);
+  const moved = Math.abs(prevX - target.x) > 1;
+  if (moved && !prefersReducedMotion) {
+    thumb.classList.add('lg-moving');
+    clearTimeout(thumb._mvTimer);
+    thumb._mvTimer = setTimeout(() => thumb.classList.remove('lg-moving'), 440);
+  }
+  thumb.dataset.lgX = String(target.x);
+  applyRect(target, false);
+  return target;
 }
 
 function updateTabs() {
   const nav = document.getElementById('tabs');
   if (!nav) return;
   const isAuthority = isVerifiedAuthority(currentUser);
+  const tabKey = isAuthority ? 'authority' : currentUser ? 'user' : 'guest';
 
-  let roleBtn = '';
-  if (isAuthority) {
-    roleBtn = `<button data-r="hod" class="${role === 'hod' ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l9-5-9-5-9 5 9 5z"/><path d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-5.825-2.998 12.078 12.078 0 01.665-6.479L12 14z"/></svg><span>HOD Portal</span></button>`;
-  } else if (currentUser) {
-    roleBtn = `<button data-r="my-requests" class="${role === 'my-requests' ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg><span>My Submissions</span></button>`;
-  } else {
-    // Hidden from public UI! Only accessible when manually navigating to /hod
-    roleBtn = '';
+  // Rebuild button DOM only when the set of tabs actually changes (keeps transitions alive!)
+  if (nav.dataset.lgKey !== tabKey) {
+    let roleBtn = '';
+    if (isAuthority) {
+      roleBtn = `<button data-r="hod"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l9-5-9-5-9 5 9 5z"/><path d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-5.825-2.998 12.078 12.078 0 01.665-6.479L12 14z"/></svg><span>HOD Portal</span></button>`;
+    } else if (currentUser) {
+      roleBtn = `<button data-r="my-requests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg><span>My Submissions</span></button>`;
+    }
+
+    nav.innerHTML = `
+      <span class="lg-thumb" aria-hidden="true"></span>
+      <button data-r="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
+      <button data-r="company"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg><span>Submission</span></button>
+      <button data-r="track"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span>Track</span></button>
+      ${roleBtn}
+      <button data-r="about"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg><span>About</span></button>
+      <button data-r="terms"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><span>Terms</span></button>
+    `;
+    nav.dataset.lgKey = tabKey;
   }
 
-  nav.innerHTML = `
-    <button data-r="home" class="${role === 'home' ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
-    <button data-r="company" class="${role === 'company' ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg><span>Submission</span></button>
-    <button data-r="track" class="${role === 'track' ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span>Track</span></button>
-    ${roleBtn}
-    <button data-r="about" class="${role === 'about' ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg><span>About</span></button>
-    <button data-r="terms" class="${role === 'terms' ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><span>Terms</span></button>
-  `;
+  nav.querySelectorAll('button[data-r]').forEach(btn => {
+    btn.classList.toggle('on', btn.dataset.r === role);
+  });
+
+  // Slide the persistent Liquid Glass droplet smoothly to the active tab
+  requestAnimationFrame(() => positionLiquidThumb(nav));
 }
 
 document.getElementById('tabs').onclick = e => {
@@ -1058,6 +1140,14 @@ function bind() {
   const a = document.getElementById('app');
   if (!a) return;
 
+  // Mount / glide Liquid Glass thumb on auth switcher (.seg)
+  const seg = a.querySelector('.seg');
+  if (seg) {
+    const prev = lastSegRect;
+    lastSegRect = null;
+    requestAnimationFrame(() => positionLiquidThumb(seg, { fromRect: prev }));
+  }
+
   // Eye toggle for password
   a.querySelectorAll('.eye').forEach(btn => {
     btn.onclick = () => {
@@ -1109,6 +1199,11 @@ function bind() {
     }
 
     if (act === 'authMode') {
+      const seg = a.querySelector('.seg');
+      const curActive = seg && seg.querySelector('button.on');
+      lastSegRect = curActive
+        ? { x: curActive.offsetLeft, y: curActive.offsetTop, w: curActive.offsetWidth, h: curActive.offsetHeight }
+        : null;
       authMode = t.dataset.val;
       render();
       return;
@@ -1381,8 +1476,7 @@ document.addEventListener('click', async e => {
   }
 });
 
-// Liquid Glass pointer-tracking specular sheen (respects reduced motion)
-const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Liquid Glass pointer-tracking specular sheen & resize sync (respects reduced motion)
 if (!prefersReducedMotion) {
   document.addEventListener('pointermove', e => {
     const surface = e.target.closest && e.target.closest('#tabs, .seg, #acct .btn.o');
@@ -1390,15 +1484,19 @@ if (!prefersReducedMotion) {
     const rect = surface.getBoundingClientRect();
     surface.style.setProperty('--lg-x', `${((e.clientX - rect.left) / rect.width) * 100}%`);
     surface.style.setProperty('--lg-y', `${((e.clientY - rect.top) / rect.height) * 100}%`);
-    surface.style.setProperty('--lg-o', '0.9');
+    surface.style.setProperty('--lg-o', '0.95');
   }, { passive: true });
   document.addEventListener('pointerout', e => {
     const surface = e.target.closest && e.target.closest('#tabs, .seg, #acct .btn.o');
     if (surface && !surface.contains(e.relatedTarget)) {
-      surface.style.setProperty('--lg-o', '0.45');
+      surface.style.setProperty('--lg-o', '0.42');
     }
   }, { passive: true });
 }
+window.addEventListener('resize', () => {
+  positionLiquidThumb(document.getElementById('tabs'), { instant: true });
+  positionLiquidThumb(document.querySelector('#app .seg'), { instant: true });
+}, { passive: true });
 
 // Initial render
 updateAcctHeader();
