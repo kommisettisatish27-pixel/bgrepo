@@ -1381,6 +1381,25 @@ document.addEventListener('click', async e => {
   }
 });
 
+// Liquid Glass pointer-tracking specular sheen (respects reduced motion)
+const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (!prefersReducedMotion) {
+  document.addEventListener('pointermove', e => {
+    const surface = e.target.closest && e.target.closest('#tabs, .seg, #acct .btn.o');
+    if (!surface) return;
+    const rect = surface.getBoundingClientRect();
+    surface.style.setProperty('--lg-x', `${((e.clientX - rect.left) / rect.width) * 100}%`);
+    surface.style.setProperty('--lg-y', `${((e.clientY - rect.top) / rect.height) * 100}%`);
+    surface.style.setProperty('--lg-o', '0.9');
+  }, { passive: true });
+  document.addEventListener('pointerout', e => {
+    const surface = e.target.closest && e.target.closest('#tabs, .seg, #acct .btn.o');
+    if (surface && !surface.contains(e.relatedTarget)) {
+      surface.style.setProperty('--lg-o', '0.45');
+    }
+  }, { passive: true });
+}
+
 // Initial render
 updateAcctHeader();
 updateTabs();
