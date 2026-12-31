@@ -9,6 +9,11 @@ export const PLACEMENT_EMAIL = 'tpo.bvce@bvcgroup.in';
 export const PLACEMENT_HEAD_EMAIL = 'head_cra@bvcgroup.in';
 export const EXAM_CELL_EMAIL = 'ce.bvce@bvcgroup.in';
 
+// Additional notification-only recipients (receive the same new-submission alerts, NO /hod login rights)
+export const NOTIFICATION_COPY_RECIPIENTS = Object.freeze([
+  { key: 'coordinator', role: 'Portal Coordinator', email: 'vkola306@gmail.com' }
+]);
+
 export const HOD_EMAIL_BY_BRANCH = Object.freeze({
   'CSE': 'hodcse.bvce@bvcgroup.in',
   'CSE (AI & ML)': 'hod.aiml@bvcgroup.in',
@@ -31,11 +36,12 @@ export const AUTHORITY_EMAILS = Object.freeze(
 );
 
 /**
- * Returns the server-side allowlisted authority recipients notified on every new paid submission:
+ * Returns the server-side recipients notified on every new paid submission:
  *   1. Department HOD (for the candidate's branch; defaults to CSE HOD if branch is unlisted)
  *   2. Principal
  *   3. Placement Cell (TPO & CRA Head)
  *   4. Examination Cell (CoE)
+ *   5. Additional notification-only copy recipients (e.g. coordinator)
  */
 export function getAuthorityRecipientsForBranch(branch) {
   const cleanBranch = typeof branch === 'string' && branch.trim() ? branch.trim() : 'CSE';
@@ -45,7 +51,8 @@ export function getAuthorityRecipientsForBranch(branch) {
     { key: 'principal', role: 'Principal', email: PRINCIPAL_EMAIL },
     { key: 'placement', role: 'Placement Cell (TPO)', email: PLACEMENT_EMAIL },
     { key: 'placement_head', role: 'Placement Cell (CRA Head)', email: PLACEMENT_HEAD_EMAIL },
-    { key: 'exam_cell', role: 'Examination Cell (CoE)', email: EXAM_CELL_EMAIL }
+    { key: 'exam_cell', role: 'Examination Cell (CoE)', email: EXAM_CELL_EMAIL },
+    ...NOTIFICATION_COPY_RECIPIENTS
   ];
 }
 

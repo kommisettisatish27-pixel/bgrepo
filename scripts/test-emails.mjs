@@ -195,6 +195,8 @@ test('Authority email allowlist blocks student @bvcgroup.in addresses', () => {
   assert.equal(isAllowlistedAuthorityEmail('head_cra@bvcgroup.in'), true);
   assert.equal(isAllowlistedAuthorityEmail('ce.bvce@bvcgroup.in'), true);
   assert.equal(isAllowlistedAuthorityEmail('hod.cse@bvcgroup.in'), false);
+  // Notification-only copy email must NOT receive /hod authority login rights
+  assert.equal(isAllowlistedAuthorityEmail('vkola306@gmail.com'), false);
   assert.equal(isAllowlistedAuthorityEmail('25221a0568@bvcgroup.in'), false);
   assert.equal(isAllowlistedAuthorityEmail('random@gmail.com'), false);
 });
@@ -281,10 +283,10 @@ test('API Scenario 1: Application Received supports personal Gmail, notifies app
   assert.equal(resOk.statusCode, 200);
   assert.equal(resOk.json().ok, true);
   assert.equal(resOk.json().idempotencyKey, 'BVC-TEST01:received');
-  assert.deepEqual(resOk.json().authorities, { sent: 5, duplicates: 0, failed: 0 });
+  assert.deepEqual(resOk.json().authorities, { sent: 6, duplicates: 0, failed: 0 });
 
-  // Verify 6 emails dispatched: submitter + ECE HOD + Principal + TPO + CRA Head + Exam Cell (CoE)
-  assert.equal(sentPayloads.length, 6);
+  // Verify 7 emails dispatched: submitter + ECE HOD + Principal + TPO + CRA Head + Exam Cell (CoE) + vkola306@gmail.com
+  assert.equal(sentPayloads.length, 7);
   assert.equal(sentPayloads[0].to, 'applicant.user@gmail.com');
   assert.equal(sentPayloads[0].secret, TEST_ENV.EMAIL_WEBHOOK_SECRET);
   assert.match(sentPayloads[0].htmlBody, /ABCDE12345/);
@@ -299,6 +301,8 @@ test('API Scenario 1: Application Received supports personal Gmail, notifies app
   assert.equal(sentPayloads[4].idempotencyKey, 'BVC-TEST01:received:authority:placement_head');
   assert.equal(sentPayloads[5].to, 'ce.bvce@bvcgroup.in');
   assert.equal(sentPayloads[5].idempotencyKey, 'BVC-TEST01:received:authority:exam_cell');
+  assert.equal(sentPayloads[6].to, 'vkola306@gmail.com');
+  assert.equal(sentPayloads[6].idempotencyKey, 'BVC-TEST01:received:authority:coordinator');
 
   // Authority alert emails must link to /hod and must NOT leak trackingCode
   for (const authMsg of sentPayloads.slice(1)) {
@@ -339,8 +343,8 @@ test('API Scenario 1: Application Received supports personal Gmail, notifies app
   );
   assert.equal(resPartial.statusCode, 200);
   assert.equal(resPartial.json().ok, true);
-  assert.deepEqual(resPartial.json().authorities, { sent: 4, duplicates: 0, failed: 1 });
-  assert.equal(callNum, 6);
+  assert.deepEqual(resPartial.json().authorities, { sent: 5, duplicates: 0, failed: 1 });
+  assert.equal(callNum, 7);
 
   // Wrong tracking code rejected
   const resBadCode = mockRes();
@@ -506,7 +510,7 @@ test('API handles duplicate skip, transient retry, quota exceeded, CORS, HTTP me
   );
   assert.equal(applicantAttempts, 2);
   assert.equal(resRetry.statusCode, 200);
-  assert.deepEqual(resRetry.json().authorities, { sent: 5, duplicates: 0, failed: 0 });
+  assert.deepEqual(resRetry.json().authorities, { sent: 6, duplicates: 0, failed: 0 });
 
   // Quota exceeded returns 429 without retry
   let quotaAttempts = 0;

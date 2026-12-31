@@ -8,6 +8,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "test:emails": "node --test scripts/test-emails.mjs"
+    "test:emails": "node --test scripts/test-emails.mjs",
+    "test:payment": "node --test scripts/test-payment.mjs"
   }
 }

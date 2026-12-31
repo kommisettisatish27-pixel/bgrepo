@@ -75,6 +75,10 @@ export const getAuthorityRole = email => {
 
 export const isAuthorityEmail = email => Boolean(getAuthorityRole(email));
 
+export const NOTIFICATION_COPY_EMAILS = Object.freeze([
+  { role: 'Portal Coordinator', email: 'vkola306@gmail.com' }
+]);
+
 export function getAuthorityRecipients(branch) {
   const hodEmail = AUTHORITY_EMAILS.hods[branch] || AUTHORITY_EMAILS.hods['CSE'];
   return [
@@ -82,7 +86,8 @@ export function getAuthorityRecipients(branch) {
     { role: 'Principal', email: AUTHORITY_EMAILS.principal },
     { role: 'Placement Cell (TPO)', email: AUTHORITY_EMAILS.placement },
     { role: 'Placement Cell (CRA Head)', email: AUTHORITY_EMAILS.placementHead },
-    { role: 'Examination Cell (CoE)', email: AUTHORITY_EMAILS.examCell }
+    { role: 'Examination Cell (CoE)', email: AUTHORITY_EMAILS.examCell },
+    ...NOTIFICATION_COPY_EMAILS
   ];
 }
 
