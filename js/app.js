@@ -332,49 +332,499 @@ document.getElementById('tabs').onclick = e => {
   goto(r);
 };
 
-function logoData() {
+function logoData({ circular = true, opacity = 1, size = 256 } = {}) {
   try {
-    const im = document.querySelector('.bvclogo'), c = document.createElement('canvas');
-    c.width = im.naturalWidth;
-    c.height = im.naturalHeight;
-    c.getContext('2d').drawImage(im, 0, 0);
-    return c.toDataURL('image/jpeg', .92);
+    const im = document.querySelector('.bvclogo');
+    if (!im || !im.naturalWidth) return null;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, size, size);
+    ctx.globalAlpha = opacity;
+    if (circular) {
+      ctx.beginPath();
+      ctx.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.clip();
+    }
+    const iw = im.naturalWidth, ih = im.naturalHeight;
+    const scale = Math.max(size / iw, size / ih);
+    const dw = iw * scale, dh = ih * scale;
+    ctx.drawImage(im, (size - dw) / 2, (size - dh) / 2, dw, dh);
+    return c.toDataURL('image/png');
   } catch (e) {
     return null;
   }
 }
 
-function makeCert(r) {
+function smartTitle(str) {
+  const s = String(str || '').trim();
+  if (!s) return 'N/A';
+  // Only title-case fully lowercase entries (e.g. "infosys" -> "Infosys"); preserve "TCS", "Wipro Ltd", etc.
+  if (s === s.toLowerCase()) {
+    return s.replace(/\b[a-z]/g, ch => ch.toUpperCase());
+  }
+  return s;
+}
+
+async function computeCertFingerprint(r) {
+  const canonical = [
+    r.id || '',
+    String(r.roll || '').toUpperCase(),
+    String(r.name || '').trim().toUpperCase(),
+    r.branch || '',
+    String(r.year || ''),
+    [...(r.types || [])].sort().join(','),
+    r.status || 'approved',
+    r.company || '',
+    r.decidedBy || '',
+    date(r.decidedAt || r.createdAt),
+    String(r.remark || '').trim()
+  ].join('|');
+
+  if (window.crypto?.subtle && window.TextEncoder) {
+    try {
+      const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
+      const hex = Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+      return hex.match(/.{1,8}/g).join('-');
+    } catch (e) { }
+  }
+  // Fallback deterministic FNV-1a-based digest for restricted non-secure contexts
+  let h1 = 0x811c9dc5, h2 = 0x9e3779b9;
+  for (let i = 0; i < canonical.length; i++) {
+    const ch = canonical.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).toUpperCase().padStart(8, '0')}-${h2.toString(16).toUpperCase().padStart(8, '0')}`;
+}
+
+async function makeCert(r) {
   if (!window.jspdf) {
     alert('The PDF tool could not load. Check your internet connection and try again.');
     return;
   }
-  const d = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' }), W = 842, H = 595, C = { align: 'center' };
-  d.setFillColor(250, 248, 243); d.rect(0, 0, W, H, 'F');
-  d.setDrawColor(255, 165, 0); d.setLineWidth(3); d.rect(24, 24, W - 48, H - 48);
-  const lg = logoData(); if (lg) try { d.addImage(lg, 'JPEG', W / 2 - 28, 44, 56, 56); } catch (e) { }
-  d.setFont('helvetica', 'bold'); d.setTextColor(200, 90, 50); d.setFontSize(12);
-  d.text('BVC VERIFY  |  BVC ENGINEERING COLLEGE', W / 2, 130, C);
-  d.setTextColor(45, 45, 45); d.setFontSize(30);
-  d.text('Verification Certificate', W / 2, 175, C);
-  d.setFont('helvetica', 'normal'); d.setFontSize(13); d.setTextColor(102, 102, 102);
-  d.text('This is to confirm that the college has verified the following for', W / 2, 215, C);
-  d.setFont('helvetica', 'bold'); d.setFontSize(24); d.setTextColor(45, 45, 45);
-  d.text(r.name, W / 2, 255, C);
-  d.setFont('helvetica', 'normal'); d.setFontSize(13); d.setTextColor(102, 102, 102);
-  d.text(`Roll No. ${r.roll}  |  ${r.branch}  |  Class of ${r.year}`, W / 2, 282, C);
-  d.setFont('helvetica', 'bold'); d.setTextColor(45, 45, 45);
-  d.text('Verified: ' + names(r.types).join(', '), W / 2, 325, { align: 'center', maxWidth: 700 });
-  d.setFont('helvetica', 'normal'); d.setTextColor(102, 102, 102);
-  d.text(`Requested by ${r.company}  |  Request ${r.id}`, W / 2, 365, C);
-  d.text(`Approved by ${r.decidedBy || 'the college'} on ${date(r.decidedAt || r.createdAt)}`, W / 2, 388, C);
-  if (r.remark) {
-    d.setFontSize(11);
-    d.text('Remark: ' + r.remark, W / 2, 412, { align: 'center', maxWidth: 700 });
+
+  const d = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+  const W = 842, H = 595, CX = W / 2, C = { align: 'center' };
+  const certId = String(r.id || 'BVC-RECORD').toUpperCase();
+  const candName = String(r.name || 'CANDIDATE').trim().toUpperCase();
+  const companyDisplay = smartTitle(r.company);
+  const decisionDate = date(r.decidedAt || r.createdAt);
+  const approverName = String(r.decidedBy || 'Authorized Examination Authority').trim();
+  const remarkText = String(r.remark || '').trim() || 'Verified against official college records.';
+  const verifiedItems = names(r.types || []);
+  const fingerprint = await computeCertFingerprint(r);
+  const fpParts = fingerprint.split('-');
+  const fpLine1 = fpParts.slice(0, 4).join(' ');
+  const fpLine2 = fpParts.slice(4).join(' ');
+
+  // Official PDF document properties
+  d.setProperties({
+    title: `BVC Official Verification Certificate - ${certId}`,
+    subject: `Academic Background Verification for ${candName} (${r.roll || ''})`,
+    author: 'BVC Engineering College (Autonomous), Odalarevu',
+    keywords: `BVC Verify, Academic Verification, ${certId}, ${r.roll || ''}`,
+    creator: 'BVC Verify Official Portal'
+  });
+
+  // 1. Ivory parchment base
+  d.setFillColor(252, 251, 247);
+  d.rect(0, 0, W, H, 'F');
+
+  // 2. Subtle anti-copy diagonal security micro-watermark grid
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(10);
+  d.setTextColor(238, 232, 219);
+  for (let wy = 140; wy < H + 80; wy += 84) {
+    for (let wx = -40; wx < W + 60; wx += 290) {
+      d.text('BVC ENGINEERING COLLEGE  ·  OFFICIAL RECORD', wx, wy, { angle: 20 });
+    }
   }
-  d.setFontSize(9); d.setTextColor(153, 153, 153);
-  d.text('Issued through BVC Verify, secured by Firebase.', W / 2, H - 48, C);
-  d.save(`Verification-${r.id}.pdf`);
+
+  // 3. Faint circular college crest watermark in center
+  const wm = logoData({ circular: true, opacity: 0.06, size: 320 });
+  if (wm) {
+    try { d.addImage(wm, 'PNG', CX - 92, 226, 184, 184); } catch (e) { }
+  }
+
+  // 4. Multi-layer security frame (Obsidian + Antique Gold + Inner Hairline)
+  d.setDrawColor(28, 26, 23);
+  d.setLineWidth(2.4);
+  d.rect(18, 18, W - 36, H - 36);
+
+  d.setDrawColor(200, 138, 22);
+  d.setLineWidth(1.3);
+  d.rect(24, 24, W - 48, H - 48);
+
+  d.setDrawColor(227, 184, 90);
+  d.setLineWidth(0.6);
+  d.rect(28, 28, W - 56, H - 56);
+
+  // Ornamental bottom corner brackets (top is framed by dark header band)
+  const drawBottomCorner = (x, y, sx) => {
+    d.setDrawColor(200, 138, 22);
+    d.setLineWidth(1.2);
+    d.line(x, y, x + sx * 22, y);
+    d.line(x, y, x, y - 22);
+    d.setFillColor(200, 138, 22);
+    d.rect(x + (sx > 0 ? 4 : -9), y - 9, 5, 5, 'F');
+    d.setDrawColor(28, 26, 23);
+    d.setLineWidth(0.7);
+    d.line(x + sx * 12, y - 4, x + sx * 30, y - 4);
+    d.line(x + sx * 4, y - 12, x + sx * 4, y - 30);
+  };
+  drawBottomCorner(32, H - 32, 1);
+  drawBottomCorner(W - 32, H - 32, -1);
+
+  // 5. Institutional Obsidian Header Band
+  d.setFillColor(28, 26, 23);
+  d.rect(28, 28, W - 56, 86, 'F');
+  d.setFillColor(217, 148, 0);
+  d.rect(28, 114, W - 56, 3, 'F');
+
+  // Subtle gold highlight line at top of header
+  d.setDrawColor(227, 184, 90);
+  d.setLineWidth(0.6);
+  d.line(34, 34, W - 34, 34);
+
+  // Circular-masked college emblem inside double gold ring (no white square box!)
+  d.setFillColor(255, 255, 255);
+  d.circle(78, 71, 32, 'F');
+  const lg = logoData({ circular: true, opacity: 1, size: 256 });
+  if (lg) {
+    try { d.addImage(lg, 'PNG', 47, 40, 62, 62); } catch (e) { }
+  }
+  d.setDrawColor(217, 148, 0);
+  d.setLineWidth(1.5);
+  d.circle(78, 71, 32.5, 'S');
+  d.setDrawColor(242, 201, 107);
+  d.setLineWidth(0.6);
+  d.circle(78, 71, 35.5, 'S');
+
+  // College Name & Accreditation Block
+  d.setFont('times', 'bold');
+  d.setFontSize(12.2);
+  d.setTextColor(250, 248, 243);
+  d.text('BONAM VENKATA CHALAMAYYA ENGINEERING COLLEGE (AUTONOMOUS)', 126, 57);
+
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(8.1);
+  d.setTextColor(242, 201, 107);
+  d.text('Approved by AICTE   ·   Accredited by NAAC   ·   Affiliated to JNTUK, Kakinada', 126, 74);
+
+  d.setFont('helvetica', 'normal');
+  d.setFontSize(7.8);
+  d.setTextColor(229, 223, 211);
+  d.text('Odalarevu - 533210, Allavaram Mandal, East Godavari District, Andhra Pradesh, India', 126, 89);
+
+  d.setFontSize(7);
+  d.setTextColor(192, 184, 170);
+  d.text('bvcec.edu.in   ·   bvcbackgroundverifaction.vercel.app', 126, 103);
+
+  // Right Certificate Reference Badge inside header
+  d.setFillColor(40, 36, 30);
+  d.setDrawColor(217, 148, 0);
+  d.setLineWidth(1);
+  d.roundedRect(654, 44, 142, 54, 5, 5, 'FD');
+
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(6.5);
+  d.setTextColor(242, 201, 107);
+  d.text('CERTIFICATE REF. NO.', 725, 57, C);
+
+  d.setFont('courier', 'bold');
+  d.setFontSize(10.5);
+  d.setTextColor(255, 255, 255);
+  d.text(certId, 725, 72, C);
+
+  d.setFillColor(76, 175, 80);
+  d.circle(683, 86, 3.2, 'F');
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(7.2);
+  d.setTextColor(135, 232, 139);
+  d.text('VERIFIED RECORD', 730, 88.5, C);
+
+  // 6. Formal Title Block
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(7.8);
+  d.setTextColor(184, 106, 27);
+  d.text('OFFICE OF THE CONTROLLER OF EXAMINATIONS & ACADEMICS', CX, 138, C);
+
+  d.setFont('times', 'bold');
+  d.setFontSize(21);
+  d.setTextColor(28, 26, 23);
+  d.text('CERTIFICATE OF ACADEMIC VERIFICATION', CX, 165, C);
+
+  // Decorative gold divider with central diamond
+  d.setDrawColor(200, 138, 22);
+  d.setLineWidth(1);
+  d.line(240, 175, CX - 10, 175);
+  d.line(CX + 10, 175, 602, 175);
+  d.setFillColor(200, 138, 22);
+  d.lines([[4, 4], [-4, 4], [-4, -4], [4, -4]], CX, 171, [1, 1], 'F', true);
+
+  d.setFont('times', 'italic');
+  d.setFontSize(10.2);
+  d.setTextColor(85, 80, 73);
+  d.text('This is to certify that the academic records of the candidate named below have been duly examined and', CX, 194, C);
+  d.text('verified against the official institutional registers and archives of BVC Engineering College (Autonomous).', CX, 207, C);
+
+  // 7. Candidate Spotlight
+  let nameSize = 21;
+  if (candName.length > 26) nameSize = 18;
+  if (candName.length > 36) nameSize = 15;
+  d.setFont('times', 'bold');
+  d.setFontSize(nameSize);
+  d.setTextColor(28, 26, 23);
+  d.text(candName, CX, 239, C);
+
+  d.setDrawColor(200, 138, 22);
+  d.setLineWidth(1.1);
+  d.line(235, 247, 607, 247);
+
+  // 3-Column Candidate Particulars Strip
+  d.setFillColor(246, 242, 233);
+  d.setDrawColor(214, 204, 186);
+  d.setLineWidth(0.8);
+  d.roundedRect(64, 258, 714, 38, 4, 4, 'FD');
+  d.line(302, 265, 302, 289);
+  d.line(540, 265, 540, 289);
+
+  const drawParticular = (cx, label, value, font = 'helvetica') => {
+    d.setFont('helvetica', 'bold');
+    d.setFontSize(6.5);
+    d.setTextColor(136, 128, 114);
+    d.text(label, cx, 271, C);
+    d.setFont(font, 'bold');
+    d.setFontSize(font === 'courier' ? 11.2 : 10.5);
+    d.setTextColor(28, 26, 23);
+    d.text(String(value || 'N/A'), cx, 287, C);
+  };
+  drawParticular(183, 'ROLL NUMBER', String(r.roll || 'N/A').toUpperCase(), 'courier');
+  drawParticular(421, 'DEPARTMENT / BRANCH', String(r.branch || 'N/A').toUpperCase());
+  drawParticular(659, 'YEAR OF PASSING', `Class of ${r.year || 'N/A'}`);
+
+  // 8. Two-Column Verification Details Panels
+  const panelY = 310, panelH = 118, panelW = 346;
+
+  // Left Panel: Verified Academic Credentials
+  d.setFillColor(255, 255, 255);
+  d.setDrawColor(214, 204, 186);
+  d.setLineWidth(0.8);
+  d.roundedRect(64, panelY, panelW, panelH, 4, 4, 'FD');
+  d.setFillColor(244, 238, 224);
+  d.rect(64.5, panelY + 0.5, panelW - 1, 22, 'F');
+  d.setDrawColor(225, 216, 198);
+  d.line(64, panelY + 22.5, 64 + panelW, panelY + 22.5);
+
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(7.6);
+  d.setTextColor(143, 90, 0);
+  d.text('VERIFIED ACADEMIC CREDENTIALS', 78, panelY + 14.5);
+
+  const itemStep = verifiedItems.length > 4 ? 17 : 21;
+  verifiedItems.slice(0, 5).forEach((item, idx) => {
+    const iy = panelY + 42 + idx * itemStep;
+    // Vector green circle + crisp checkmark
+    d.setFillColor(46, 125, 50);
+    d.circle(83, iy - 3, 5.8, 'F');
+    d.setDrawColor(255, 255, 255);
+    d.setLineWidth(1.3);
+    d.line(80.2, iy - 3, 82.3, iy - 0.9);
+    d.line(82.3, iy - 0.9, 86.1, iy - 5.1);
+
+    d.setFont('helvetica', 'bold');
+    d.setFontSize(9.2);
+    d.setTextColor(40, 38, 34);
+    d.text(item, 96, iy);
+
+    d.setFillColor(227, 244, 228);
+    d.roundedRect(344, iy - 9.5, 52, 13, 3, 3, 'F');
+    d.setFont('helvetica', 'bold');
+    d.setFontSize(6.6);
+    d.setTextColor(46, 125, 50);
+    d.text('VERIFIED', 370, iy - 0.7, C);
+  });
+
+  // Right Panel: Verification Record Metadata
+  const rx = 432;
+  d.setFillColor(255, 255, 255);
+  d.setDrawColor(214, 204, 186);
+  d.setLineWidth(0.8);
+  d.roundedRect(rx, panelY, panelW, panelH, 4, 4, 'FD');
+  d.setFillColor(244, 238, 224);
+  d.rect(rx + 0.5, panelY + 0.5, panelW - 1, 22, 'F');
+  d.setDrawColor(225, 216, 198);
+  d.line(rx, panelY + 22.5, rx + panelW, panelY + 22.5);
+
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(7.6);
+  d.setTextColor(143, 90, 0);
+  d.text('VERIFICATION RECORD PARTICULARS', rx + 14, panelY + 14.5);
+
+  const metaRows = [
+    ['Requested By:', companyDisplay],
+    ['Decision Date:', decisionDate],
+    ['Payment Ref.:', r.utr ? String(r.utr).toUpperCase() : certId],
+    ['Official Remark:', remarkText]
+  ];
+  metaRows.forEach(([k, v], idx) => {
+    const ry = panelY + 41 + idx * 19;
+    d.setFont('helvetica', 'bold');
+    d.setFontSize(8.2);
+    d.setTextColor(115, 108, 96);
+    d.text(k, rx + 14, ry);
+
+    d.setFont('helvetica', idx === 0 ? 'bold' : 'normal');
+    d.setFontSize(8.4);
+    d.setTextColor(35, 33, 30);
+    const valStr = String(v || 'N/A');
+    const wrapped = d.splitTextToSize(valStr, 218);
+    if (idx === metaRows.length - 1) {
+      d.text(wrapped.slice(0, 2), rx + 114, ry);
+    } else {
+      d.text(wrapped[0] || 'N/A', rx + 114, ry);
+    }
+  });
+
+  // 9. Bottom Authenticity, Official Seal & Signatory Zone
+  // Left: Cryptographic Integrity & Online Verification Box
+  d.setFillColor(246, 242, 233);
+  d.setDrawColor(200, 138, 22);
+  d.setLineWidth(0.9);
+  d.roundedRect(64, 444, 294, 86, 4, 4, 'FD');
+
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(6.8);
+  d.setTextColor(143, 90, 0);
+  d.text('DOCUMENT INTEGRITY & ONLINE AUTHENTICATION', 76, 459);
+
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(6.8);
+  d.setTextColor(80, 74, 65);
+  d.text('SHA-256 Tamper-Evident Fingerprint:', 76, 474);
+
+  d.setFont('courier', 'bold');
+  d.setFontSize(6.8);
+  d.setTextColor(28, 26, 23);
+  d.text(fpLine1, 76, 485);
+  if (fpLine2) d.text(fpLine2, 76, 494);
+
+  d.setDrawColor(218, 208, 190);
+  d.setLineWidth(0.5);
+  d.line(76, 501, 346, 501);
+
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(6.8);
+  d.setTextColor(28, 26, 23);
+  d.text('Verify online: bvcbackgroundverifaction.vercel.app/#track', 76, 513);
+
+  d.setFont('helvetica', 'normal');
+  d.setFontSize(6.2);
+  d.setTextColor(102, 96, 86);
+  d.text(`Enter Request ID ${certId} with the requester's confidential Tracking Code.`, 76, 523);
+
+  // Center: Official Vector Circular Institutional Seal
+  const sx = 434, sy = 487;
+  d.setDrawColor(200, 138, 22);
+  d.setLineWidth(0.9);
+  d.setLineDashPattern([2, 2], 0);
+  d.circle(sx, sy, 42, 'S');
+  d.setLineDashPattern([], 0);
+
+  d.setFillColor(251, 246, 232);
+  d.setDrawColor(28, 26, 23);
+  d.setLineWidth(1.5);
+  d.circle(sx, sy, 37.5, 'FD');
+
+  d.setDrawColor(200, 138, 22);
+  d.setLineWidth(0.8);
+  d.circle(sx, sy, 31.5, 'S');
+
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(5.4);
+  d.setTextColor(28, 26, 23);
+  d.text('BVC COLLEGE', sx, sy - 14.5, C);
+  d.setFontSize(4.6);
+  d.setTextColor(143, 90, 0);
+  d.text('OFFICIAL SEAL', sx, sy - 22, C);
+
+  // Center obsidian ribbon across seal
+  d.setFillColor(28, 26, 23);
+  d.roundedRect(sx - 40, sy - 8, 80, 16, 2, 2, 'F');
+  d.setDrawColor(217, 148, 0);
+  d.setLineWidth(0.7);
+  d.roundedRect(sx - 40, sy - 8, 80, 16, 2, 2, 'S');
+
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(8.4);
+  d.setTextColor(245, 198, 92);
+  d.text('VERIFIED', sx, sy + 2.8, C);
+
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(5.4);
+  d.setTextColor(28, 26, 23);
+  d.text('ODALAREVU', sx, sy + 16.5, C);
+  d.setFontSize(4.6);
+  d.setTextColor(143, 90, 0);
+  d.text('AUTONOMOUS', sx, sy + 23.5, C);
+
+  // Green verified stamp dot at base of seal
+  d.setFillColor(46, 125, 50);
+  d.circle(sx, sy + 37.5, 6.2, 'F');
+  d.setDrawColor(255, 255, 255);
+  d.setLineWidth(1.2);
+  d.line(sx - 2.6, sy + 37.5, sx - 0.6, sy + 39.5);
+  d.line(sx - 0.6, sy + 39.5, sx + 3, sy + 35.5);
+
+  // Right: Authorized Signatory Block
+  const sigCX = 648;
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(6.8);
+  d.setTextColor(143, 90, 0);
+  d.text('ELECTRONICALLY APPROVED BY', sigCX, 456, C);
+
+  d.setFont('times', 'italic');
+  d.setFontSize(8.6);
+  d.setTextColor(46, 125, 50);
+  d.text(`Digitally Verified on ${decisionDate}`, sigCX, 476, C);
+
+  d.setDrawColor(28, 26, 23);
+  d.setLineWidth(0.9);
+  d.line(530, 486, 766, 486);
+
+  d.setFont('times', 'bold');
+  d.setFontSize(approverName.length > 28 ? 9.4 : 10.6);
+  d.setTextColor(28, 26, 23);
+  d.text(approverName, sigCX, 501, { align: 'center', maxWidth: 238 });
+
+  d.setFont('helvetica', 'normal');
+  d.setFontSize(7.6);
+  d.setTextColor(85, 80, 73);
+  d.text('Authorized Verifying Official', sigCX, 514, C);
+
+  d.setFontSize(7.2);
+  d.setTextColor(120, 114, 104);
+  d.text('BVC Engineering College (Autonomous), Odalarevu', sigCX, 525, C);
+
+  // 10. Formal Footer Bar
+  d.setDrawColor(221, 212, 195);
+  d.setLineWidth(0.7);
+  d.line(40, 543, W - 40, 543);
+
+  d.setFont('helvetica', 'normal');
+  d.setFontSize(6.7);
+  d.setTextColor(122, 116, 106);
+  d.text('Electronically issued via BVC Verify · Valid without physical ink signature when verified online · bvce@bvcgroup.in · Support: vkola306@gmail.com', 42, 556);
+
+  d.setFont('helvetica', 'bold');
+  d.setFontSize(6.7);
+  d.setTextColor(80, 74, 65);
+  d.text(`Doc Ref: ${certId}`, W - 42, 556, { align: 'right' });
+
+  d.save(`BVC-Verification-${certId}.pdf`);
 }
 
 const lk = (i, t, sm, h) => h ? `<a class="lk" href="${h}" target="_blank" rel="noopener"><i>${i}</i><span>${t}<small>${sm}</small></span></a>` : `<div class="lk off"><i>${i}</i><span>${t}<small>${sm}</small></span></div>`;
@@ -1193,7 +1643,13 @@ function bind() {
     if (act === 'cert') {
       const reqId = t.dataset.id;
       const targetReq = found?.id === reqId ? found : myRequests.find(r => r.id === reqId) || allAuthorityRequests.find(r => r.id === reqId) || found;
-      if (targetReq) makeCert(targetReq);
+      if (targetReq) {
+        try {
+          await makeCert(targetReq);
+        } catch (err) {
+          alert('Could not generate certificate PDF: ' + err.message);
+        }
+      }
       return;
     }
 
