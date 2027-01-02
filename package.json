@@ -9,6 +9,7 @@
   },
   "scripts": {
     "test:emails": "node --test scripts/test-emails.mjs",
-    "test:payment": "node --test scripts/test-payment.mjs"
+    "test:payment": "node --test scripts/test-payment.mjs",
+    "test:security": "node --test scripts/test-security.mjs"
   }
 }

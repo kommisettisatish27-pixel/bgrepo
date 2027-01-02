@@ -487,3 +487,36 @@ html,body{overflow-x:clip}
   .navw{padding:4px 8px 8px}
   .navw .tabs button{font-size:10px;padding:6px 6px;min-width:52px}
 }
+
+/* ===== Password Strength Checklist (Sign Up) ===== */
+.pw-rules{
+  list-style:none;
+  padding:8px 12px;
+  margin:8px 0 0;
+  border-radius:10px;
+  background:var(--inp);
+  border:1px solid var(--bd);
+  display:grid;
+  gap:4px;
+  font-size:12px;
+  color:var(--txt2);
+}
+.pw-rules li{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  line-height:1.35;
+}
+.pw-rules li::before{
+  content:"•";
+  font-weight:700;
+  color:var(--mut);
+  width:14px;
+  text-align:center;
+  flex:none;
+}
+.pw-rules li.ok{color:#2E7D32;font-weight:600}
+.pw-rules li.ok::before{content:"✓";color:#2E7D32}
+.pw-rules li.bad{color:#C62828}
+.pw-rules li.bad::before{content:"✕";color:#C62828}
+.pw-rules small{color:var(--mut);font-weight:400}

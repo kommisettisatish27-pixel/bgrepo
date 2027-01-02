@@ -1,126 +1,66 @@
-const DEFAULT_ALLOWED_ORIGINS = ['https://bvcbackgroundverifaction.vercel.app'];
-const DEFAULT_AMOUNT_INR = 500;
-const ORDER_ID_RE = /^[A-Za-z0-9_-]{4,64}$/;
+import {
+  applyCors,
+  createRateLimiter,
+  getClientIp,
+  parseJsonBody,
+  sanitizeField,
+  sendJson
+} from './_lib/http.js';
+import {
+  ORDER_ID_RE,
+  fetchGatewayJson,
+  getGatewayConfig,
+  redactSecret,
+  verifyGatewayOrder
+} from './_lib/payment-verify.js';
 
 // Best-effort per-instance limiter (sized generously to allow 3s payment status polling)
-const RATE_WINDOW_MS = 60_000;
-const RATE_MAX_REQUESTS = 60;
-const ipHits = new Map();
+const limiter = createRateLimiter({ windowMs: 60_000, max: 60 });
 
-function getAllowedOrigins(env) {
-  const configured = (env.ALLOWED_ORIGINS || '')
-    .split(',')
-    .map(s => s.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
-  return new Set(configured.length ? configured : DEFAULT_ALLOWED_ORIGINS);
-}
+const DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
 
-function isOriginAllowed(origin, reqHost, env) {
-  if (!origin) return true;
-  const cleanOrigin = origin.replace(/\/+$/, '');
-  const allowed = getAllowedOrigins(env);
-  if (allowed.has(cleanOrigin)) return true;
-
+function safeUrl(raw, allowedSchemes) {
+  if (typeof raw !== 'string' || !raw.trim()) return '';
+  const trimmed = raw.trim();
+  if (/^data:/i.test(trimmed)) {
+    return allowedSchemes.includes('data-image:') && DATA_IMAGE_RE.test(trimmed) ? trimmed : '';
+  }
   try {
-    const parsed = new URL(cleanOrigin);
-    if (reqHost && parsed.host === reqHost) return true;
-    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') return true;
+    const parsed = new URL(trimmed);
+    if (allowedSchemes.includes(parsed.protocol.toLowerCase())) {
+      return parsed.toString();
+    }
+    return '';
   } catch {
-    return false;
+    return '';
   }
-  return false;
 }
 
-function checkRateLimit(ip) {
-  const now = Date.now();
-  const entry = ipHits.get(ip);
-  if (!entry || now - entry.windowStart > RATE_WINDOW_MS) {
-    ipHits.set(ip, { windowStart: now, count: 1 });
-    if (ipHits.size > 1000) {
-      for (const [k, v] of ipHits.entries()) {
-        if (now - v.windowStart > RATE_WINDOW_MS) ipHits.delete(k);
-      }
+function sanitizeCreateResponse(raw, fallbackAmount) {
+  const safeIntent = {};
+  if (raw.intent && typeof raw.intent === 'object') {
+    const deepSchemes = ['https:', 'upi:', 'phonepe:', 'paytmmp:', 'tez:', 'gpay:'];
+    for (const k of ['phonepe', 'paytm', 'gpay']) {
+      const cleaned = safeUrl(raw.intent[k], deepSchemes);
+      if (cleaned) safeIntent[k] = cleaned;
     }
-    return true;
   }
-  entry.count += 1;
-  return entry.count <= RATE_MAX_REQUESTS;
-}
 
-function parseJsonBody(req) {
-  if (!req.body) return {};
-  if (typeof req.body === 'object') return req.body;
-  if (typeof req.body === 'string') {
-    if (req.body.length > 2048) throw new Error('Request body too large.');
-    return JSON.parse(req.body);
-  }
-  throw new Error('Invalid request body.');
-}
+  const validSecondsNum = Number(raw.valid_seconds);
+  const validSeconds =
+    Number.isFinite(validSecondsNum) && validSecondsNum > 0
+      ? Math.min(Math.floor(validSecondsNum), 3600)
+      : 300;
 
-function normalizeBaseUrl(raw) {
-  try {
-    const parsed = new URL(String(raw || '').trim());
-    if (parsed.protocol !== 'https:') return null;
-    if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
-    return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
-  } catch {
-    return null;
-  }
-}
-
-function resolveAmountInr(raw) {
-  if (raw === undefined || raw === null || String(raw).trim() === '') {
-    return DEFAULT_AMOUNT_INR;
-  }
-  const n = Number(raw);
-  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > 100000) {
-    return null;
-  }
-  return n;
-}
-
-function sanitizeField(val, maxLen) {
-  return String(val ?? '')
-    .replace(/[\r\n\0]+/g, ' ')
-    .trim()
-    .slice(0, maxLen);
-}
-
-function redactSecret(text, secret) {
-  const safe = String(text || '');
-  if (!secret) return safe;
-  return safe.split(secret).join('[REDACTED]');
-}
-
-function sendJson(res, status, payload) {
-  res.statusCode = status;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  res.end(JSON.stringify(payload));
-}
-
-async function fetchGatewayJson(url, { fetchImpl, apiKey }) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
-  try {
-    const response = await fetchImpl(url, {
-      method: 'GET',
-      signal: controller.signal
-    });
-    if (!response.ok) {
-      throw new Error(`Payment service returned HTTP ${response.status}.`);
-    }
-    const text = await response.text();
-    try {
-      return JSON.parse(text);
-    } catch {
-      throw new Error('Payment service returned an invalid response.');
-    }
-  } catch (err) {
-    throw new Error(redactSecret(err?.message || 'Payment request failed.', apiKey));
-  } finally {
-    clearTimeout(timer);
-  }
+  return {
+    order_id: sanitizeField(raw.order_id || '', 64),
+    payment_url: safeUrl(raw.payment_url, ['https:']),
+    qr_url: safeUrl(raw.qr_url, ['https:', 'data-image:']),
+    upi_id: sanitizeField(raw.upi_id || '', 120),
+    intent: safeIntent,
+    valid_seconds: validSeconds,
+    amount: fallbackAmount
+  };
 }
 
 export function createPaymentHandler({
@@ -129,18 +69,8 @@ export function createPaymentHandler({
 } = {}) {
   return async function handler(req, res) {
     const env = getEnv();
-    const origin = req.headers?.origin || '';
-    const reqHost = req.headers?.host || '';
-
-    if (origin && !isOriginAllowed(origin, reqHost, env)) {
-      return sendJson(res, 403, { ok: false, error: 'Origin not allowed.' });
-    }
-
-    if (origin) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (!applyCors(req, res, { env, methods: 'POST, OPTIONS', headers: 'Content-Type' })) {
+      return;
     }
 
     if (req.method === 'OPTIONS') {
@@ -154,18 +84,11 @@ export function createPaymentHandler({
       return sendJson(res, 405, { ok: false, error: 'Method not allowed.' });
     }
 
-    const clientIp =
-      String(req.headers?.['x-forwarded-for'] || '').split(',')[0].trim() ||
-      req.socket?.remoteAddress ||
-      'unknown';
-    if (!checkRateLimit(clientIp)) {
+    if (!limiter.check(getClientIp(req))) {
       return sendJson(res, 429, { ok: false, error: 'Too many requests. Please try again shortly.' });
     }
 
-    const apiKey = (env.PAYMENT_GATEWAY_API_KEY || '').trim();
-    const baseUrl = normalizeBaseUrl(env.PAYMENT_GATEWAY_BASE_URL || '');
-    const amount = resolveAmountInr(env.PAYMENT_AMOUNT_INR);
-
+    const { apiKey, baseUrl, amount } = getGatewayConfig(env);
     if (!apiKey || !baseUrl) {
       console.error('[payment] Missing or invalid PAYMENT_GATEWAY_API_KEY / PAYMENT_GATEWAY_BASE_URL.');
       return sendJson(res, 503, {
@@ -183,7 +106,7 @@ export function createPaymentHandler({
 
     let body;
     try {
-      body = parseJsonBody(req);
+      body = parseJsonBody(req, 2048);
     } catch {
       return sendJson(res, 400, { ok: false, error: 'Invalid JSON request body.' });
     }
@@ -213,15 +136,15 @@ export function createPaymentHandler({
       try {
         const json = await fetchGatewayJson(upstreamUrl.toString(), { fetchImpl, apiKey });
         if (json.status !== 'success' || !json.data) {
-          const safeMsg = redactSecret(json.message || 'Failed to initiate UPI payment session.', apiKey);
+          const safeMsg = redactSecret(
+            String(json.message || 'Failed to initiate UPI payment session.').slice(0, 160),
+            apiKey
+          );
           return sendJson(res, 502, { ok: false, error: safeMsg });
         }
         return sendJson(res, 200, {
           ok: true,
-          data: {
-            ...json.data,
-            amount: json.data.amount || amount
-          }
+          data: sanitizeCreateResponse(json.data, amount)
         });
       } catch (err) {
         console.error('[payment] Order creation failed:', redactSecret(err.message, apiKey));
@@ -245,20 +168,14 @@ export function createPaymentHandler({
         return sendJson(res, 400, { ok: false, error: 'Invalid orderId format.' });
       }
 
-      const upstreamUrl = new URL(`${baseUrl}/autoverify.php`);
-      upstreamUrl.searchParams.set('api_key', apiKey);
-      upstreamUrl.searchParams.set('order_id', orderId);
-
       try {
-        const json = await fetchGatewayJson(upstreamUrl.toString(), { fetchImpl, apiKey });
-        const status = String(json.data?.status || (json.status === true ? 'PAID' : 'PENDING')).toUpperCase();
-        const isPaid = json.status === true && status === 'PAID';
+        const result = await verifyGatewayOrder(orderId, { env, fetchImpl });
         return sendJson(res, 200, {
           ok: true,
-          isPaid,
-          status,
-          utr: sanitizeField(json.data?.utr || '', 60),
-          amount: Number(json.data?.amount) || amount
+          isPaid: result.isPaid,
+          status: result.status,
+          utr: result.utr,
+          amount: result.amount
         });
       } catch (err) {
         console.error('[payment] Order verification failed:', redactSecret(err.message, apiKey));
@@ -274,7 +191,7 @@ export function createPaymentHandler({
 }
 
 export function __resetRateLimitForTests() {
-  ipHits.clear();
+  limiter.reset();
 }
 
 export default createPaymentHandler();

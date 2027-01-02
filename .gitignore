@@ -9,8 +9,14 @@ skills-lock.json
 firebase-debug.log*
 firestore-debug.log*
 
-# Environment / OS
+# Environment / OS / Credentials (NEVER commit secrets or service account keys)
 .env
-.env.local
+.env.*
+!.env.example
+*service-account*.json
+*firebase-adminsdk*.json
+*.pem
+*.key
+.vercel/
 .DS_Store
 Thumbs.db

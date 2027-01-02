@@ -13,30 +13,40 @@ service cloud.firestore {
     //   - email: string (required, immutable) - User email address
     //   - displayName: string (optional, max 100 chars) - Display name or company contact
     //   - companyName: string (optional, max 120 chars) - Associated company
-    //   - role: string (required) - 'company' or 'reviewer'
+    //   - role: string (required) - 'company', 'reviewer', 'hod', 'principal', or 'placement'
+    //   - branch: string (optional, max 50 chars) - Department
     //   - createdAt: timestamp (required, immutable) - Account creation time
     //
     // Collection: verification_requests
-    // Document ID: {requestId} (e.g. NVR-XXXXXX)
+    // Document ID: {requestId} (e.g. BVC-XXXXXX)
+    // Written server-side by /api/submit after authoritative payment verification.
+    // Guest status lookups go through /api/track (no public Firestore read).
     // Fields:
-    //   - id: string (required, immutable) - Human-readable request ID
-    //   - trackingCode: string (required, immutable) - Verification tracking secret
-    //   - company: string (required) - Company name (1-150 chars)
-    //   - hrName: string (required) - HR representative name (1-100 chars)
-    //   - hrEmail: string (required) - HR work email
-    //   - hrPhone: string (optional, max 20 chars) - Contact phone
-    //   - name: string (required) - Student full name (1-100 chars)
-    //   - roll: string (required) - JNTUK roll number (10 chars alphanumeric)
-    //   - branch: string (required) - Department/Branch
-    //   - year: string (required) - Year of passing (4 digits)
-    //   - types: list (required, 1-4 items) - Verified items ['degree', 'marks', 'backlogs', 'conduct']
-    //   - status: string (required) - 'pending', 'approved', 'rejected'
+    //   - id: string (required, immutable) - Matches document ID (^BVC-[A-Z0-9]{6}$)
+    //   - trackingCode: string (required, immutable) - Confidential CSPRNG tracking code
+    //   - company: string (required, immutable) - Company name (1-150 chars)
+    //   - hrName: string (required, immutable) - Requester name (1-100 chars)
+    //   - hrEmail: string (required, immutable) - Requester email
+    //   - hrPhone: string (optional, immutable, max 20 chars) - Contact phone
+    //   - name: string (required, immutable) - Student full name (1-100 chars)
+    //   - roll: string (required, immutable) - JNTUK roll number (10 chars alphanumeric)
+    //   - branch: string (required, immutable) - Allowed department/branch enum
+    //   - year: string (required, immutable) - Year of passing (^20[0-9]{2}$)
+    //   - types: list (required, immutable, 1-4 items) - ['degree', 'marks', 'backlogs', 'conduct']
+    //   - status: string (required) - 'pending' -> 'approved' | 'rejected' (one-way transition)
     //   - remark: string (optional, max 500 chars) - College review note
-    //   - decidedBy: string (optional, max 100 chars) - Name/Role of approver
-    //   - decidedAt: timestamp (optional) - Decision timestamp
-    //   - utr: string (optional, max 30 chars) - Payment reference
+    //   - decidedBy: string (optional, max 100 chars) - Signer display name/designation
+    //   - decidedByEmail: string (optional, max 120 chars) - Must match request.auth.token.email
+    //   - decidedAt: timestamp (optional) - Decision timestamp (== request.time)
+    //   - utr: string (optional, immutable, max 60 chars) - Payment reference
+    //   - amount: number (optional, immutable) - Fixed verification fee (500)
+    //   - paymentOrderId: string (optional, immutable, max 64 chars) - Gateway order ID
     //   - createdAt: timestamp (required, immutable) - Submission timestamp
-    //   - createdByUid: string (optional, immutable) - Submitter's Auth UID (if authenticated)
+    //   - createdByUid: string (optional, immutable) - Verified submitter Auth UID
+    //
+    // Collection: paid_orders
+    // Server-side idempotency lock collection written exclusively by /api/submit.
+    // All direct client access is denied.
     //
     // ===============================================================
 
@@ -107,36 +117,24 @@ service cloud.firestore {
              (!('branch' in data) || (data.branch is string && data.branch.size() <= 50));
     }
 
-    function isValidRequest(data) {
-      return hasRequiredFields(['id', 'trackingCode', 'company', 'hrName', 'hrEmail', 'name', 'roll', 'branch', 'year', 'types', 'status', 'createdAt']) &&
-             hasOnlyAllowedFields(['id', 'trackingCode', 'company', 'hrName', 'hrEmail', 'hrPhone', 'name', 'roll', 'branch', 'year', 'types', 'status', 'remark', 'decidedBy', 'decidedAt', 'utr', 'amount', 'paymentOrderId', 'createdAt', 'createdByUid']) &&
-             data.id is string && data.id.size() >= 4 && data.id.size() <= 32 &&
-             data.trackingCode is string && data.trackingCode.size() >= 4 && data.trackingCode.size() <= 64 &&
-             data.company is string && data.company.size() > 0 && data.company.size() <= 150 &&
-             data.hrName is string && data.hrName.size() > 0 && data.hrName.size() <= 100 &&
-             isValidEmail(data.hrEmail) &&
-             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
-             data.roll is string && data.roll.size() >= 4 && data.roll.size() <= 20 &&
-             data.branch is string && data.branch.size() <= 50 &&
-             data.year is string && data.year.size() >= 2 && data.year.size() <= 10 &&
-             data.types is list && data.types.size() >= 1 && data.types.size() <= 10 &&
-             data.status == 'pending' &&
-             data.createdAt is timestamp &&
-             (!('hrPhone' in data) || (data.hrPhone is string && data.hrPhone.size() <= 20)) &&
-             (!('utr' in data) || (data.utr is string && data.utr.size() <= 60)) &&
-             (!('paymentOrderId' in data) || (data.paymentOrderId is string && data.paymentOrderId.size() <= 60)) &&
-             (!('amount' in data) || (data.amount is number || (data.amount is string && data.amount.size() <= 20))) &&
-             (!('createdByUid' in data) || data.createdByUid == "" || (isAuthenticated() && data.createdByUid == request.auth.uid));
-    }
-
     function isValidReviewUpdate() {
-      let allowedDecisionKeys = ['status', 'remark', 'decidedBy', 'decidedAt'];
-      return areImmutableFieldsUnchanged(['id', 'trackingCode', 'company', 'hrName', 'hrEmail', 'name', 'roll', 'branch', 'year', 'types', 'amount', 'paymentOrderId', 'createdAt', 'createdByUid']) &&
+      let allowedDecisionKeys = ['status', 'remark', 'decidedBy', 'decidedByEmail', 'decidedAt'];
+      let immutableKeys = [
+        'id', 'trackingCode', 'company', 'hrName', 'hrEmail', 'hrPhone',
+        'name', 'roll', 'branch', 'year', 'types', 'utr', 'amount',
+        'paymentOrderId', 'createdAt', 'createdByUid'
+      ];
+      return resource.data.status == 'pending' &&
+             areImmutableFieldsUnchanged(immutableKeys) &&
              request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowedDecisionKeys) &&
              request.resource.data.status in ['approved', 'rejected'] &&
-             request.resource.data.decidedAt is timestamp &&
+             request.resource.data.decidedAt == request.time &&
              (!('remark' in request.resource.data) || (request.resource.data.remark is string && request.resource.data.remark.size() <= 500)) &&
-             (!('decidedBy' in request.resource.data) || (request.resource.data.decidedBy is string && request.resource.data.decidedBy.size() <= 100));
+             (!('decidedBy' in request.resource.data) || (request.resource.data.decidedBy is string && request.resource.data.decidedBy.size() <= 100)) &&
+             (!('decidedByEmail' in request.resource.data) || (
+               request.resource.data.decidedByEmail is string &&
+               request.resource.data.decidedByEmail.lower() == request.auth.token.email.lower()
+             ));
     }
 
     // ===============================================================
@@ -169,10 +167,12 @@ service cloud.firestore {
 
     // Verification Requests collection
     match /verification_requests/{requestId} {
-      // Authenticated creators can read their own requests; verified authorities can read all
-      // Public / guest status tracking allowed if querying document with matching trackingCode
-      allow get: if (isAuthenticated() && (resource.data.createdByUid == request.auth.uid || isCollegeAuthority())) ||
-                    (resource.data.trackingCode == request.auth.token.trackingCode || resource.data.id == requestId);
+      // Strict PII protection: only authenticated creators (own doc) or verified allowlisted college authorities can read.
+      // Public/guest status tracking is served exclusively via /api/track with constant-time trackingCode verification.
+      allow get: if isAuthenticated() && (
+        resource.data.createdByUid == request.auth.uid ||
+        isCollegeAuthority()
+      );
 
       // Verified authorities can list all; standard users can only list their own submissions
       allow list: if isAuthenticated() && (
@@ -180,14 +180,19 @@ service cloud.firestore {
         (resource.data.createdByUid == request.auth.uid && request.query.limit <= 50)
       );
 
-      // Authenticated users or unauthenticated guest submitters can submit a new valid request
-      allow create: if isValidRequest(request.resource.data);
+      // Direct client creation is denied; /api/submit writes requests server-side only after verifying payment.
+      allow create: if false;
 
-      // Only college authorities can update a request to approve/reject it
+      // Only verified college authorities can issue a ONE-WAY decision (pending -> approved | rejected)
       allow update: if isCollegeAuthority() && isValidReviewUpdate();
 
       // Deletion is disallowed to preserve audit trail
       allow delete: if false;
+    }
+
+    // Server-side payment order idempotency locks (never readable/writable from browser clients)
+    match /paid_orders/{orderId} {
+      allow read, write: if false;
     }
   }
 }

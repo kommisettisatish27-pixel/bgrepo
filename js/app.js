@@ -8,10 +8,11 @@ import {
   resendVerificationEmail,
   checkEmailVerified,
   isAuthorityEmail,
+  checkPasswordRules,
+  validatePassword,
   AUTHORITY_EMAILS,
   getAuthorityRecipients,
   subscribeAuth,
-  submitVerification,
   fetchRequestStatus,
   fetchUserRequests,
   fetchAllRequestsForAuthority,
@@ -21,8 +22,11 @@ import {
 
 import {
   GRAM_GATEWAY_CONFIG,
+  isAllowedUrl,
+  ensureCheckoutScriptLoaded,
   createGramPaymentOrder,
   verifyGramPaymentOrder,
+  submitVerifiedOrder,
   openGramCheckoutPopup
 } from './gateway.js';
 
@@ -55,6 +59,10 @@ let currentGramOrder = null;
 let gramPollTimer = null;
 let gramSecondsLeft = 300;
 let gramCountdownTimer = null;
+let submittingPaymentOrderId = null;
+
+const safeUrl = (raw, schemes = ['https:']) => (isAllowedUrl(raw, schemes) ? String(raw).trim() : '');
+const DEEP_LINK_SCHEMES = ['https:', 'upi:', 'phonepe:', 'paytmmp:', 'tez:', 'gpay:'];
 
 function payBlock(amt) {
   if (!PAY.on) return '';
@@ -62,6 +70,10 @@ function payBlock(amt) {
   if (currentGramOrder) {
     const min = Math.floor(Math.max(0, gramSecondsLeft) / 60);
     const sec = ('0' + (Math.max(0, gramSecondsLeft) % 60)).slice(-2);
+    const phonepeUrl = safeUrl(currentGramOrder.intent?.phonepe, DEEP_LINK_SCHEMES);
+    const paytmUrl = safeUrl(currentGramOrder.intent?.paytm, DEEP_LINK_SCHEMES);
+    const pageUrl = safeUrl(currentGramOrder.payment_url, ['https:']);
+    const qrUrl = safeUrl(currentGramOrder.qr_url, ['https:', 'data-image:']);
     return `
       <div class="card" style="border:1.5px solid var(--pri);background:#FFFCF5;padding:18px;margin-top:16px">
         <div class="row" style="align-items:center;margin-bottom:12px">
@@ -79,14 +91,14 @@ function payBlock(amt) {
         <button type="button" class="btn" style="width:100%;margin-bottom:12px;font-size:15px;height:46px" data-a="openGramModal">📱 Open UPI Checkout (PhonePe / GPay / Paytm / QR)</button>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:12px">
-          ${currentGramOrder.intent?.phonepe ? `<a href="${currentGramOrder.intent.phonepe}" target="_blank" rel="noopener" class="btn sm o">📱 Pay on PhonePe</a>` : ''}
-          ${currentGramOrder.intent?.paytm ? `<a href="${currentGramOrder.intent.paytm}" target="_blank" rel="noopener" class="btn sm o">📱 Pay on Paytm</a>` : ''}
-          <a href="${currentGramOrder.payment_url}" target="_blank" rel="noopener" class="btn sm o">🌐 Open Payment Page ↗</a>
+          ${phonepeUrl ? `<a href="${esc(phonepeUrl)}" target="_blank" rel="noopener noreferrer" class="btn sm o">📱 Pay on PhonePe</a>` : ''}
+          ${paytmUrl ? `<a href="${esc(paytmUrl)}" target="_blank" rel="noopener noreferrer" class="btn sm o">📱 Pay on Paytm</a>` : ''}
+          ${pageUrl ? `<a href="${esc(pageUrl)}" target="_blank" rel="noopener noreferrer" class="btn sm o">🌐 Open Payment Page ↗</a>` : ''}
         </div>
 
-        <div class="qrbox" style="margin:14px auto">
-          <img src="${currentGramOrder.qr_url}" alt="UPI QR Code" style="width:210px;height:210px">
-        </div>
+        ${qrUrl ? `<div class="qrbox" style="margin:14px auto">
+          <img src="${esc(qrUrl)}" alt="UPI QR Code" style="width:210px;height:210px">
+        </div>` : ''}
         <p class="meta" style="text-align:center;font-weight:500;margin-top:6px">Scan with any UPI app (Google Pay, PhonePe, Paytm, BHIM, Cred, FamPay)</p>
         <p class="meta" style="text-align:center">UPI ID: <b>${esc(currentGramOrder.upi_id)}</b></p>
 
@@ -390,14 +402,7 @@ async function computeCertFingerprint(r) {
       return hex.match(/.{1,8}/g).join('-');
     } catch (e) { }
   }
-  // Fallback deterministic FNV-1a-based digest for restricted non-secure contexts
-  let h1 = 0x811c9dc5, h2 = 0x9e3779b9;
-  for (let i = 0; i < canonical.length; i++) {
-    const ch = canonical.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
-    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b) >>> 0;
-  }
-  return `${h1.toString(16).toUpperCase().padStart(8, '0')}-${h2.toString(16).toUpperCase().padStart(8, '0')}`;
+  return 'VERIFY-ONLINE-AT-PORTAL';
 }
 
 async function makeCert(r) {
@@ -817,7 +822,7 @@ async function makeCert(r) {
   d.setFont('helvetica', 'normal');
   d.setFontSize(6.7);
   d.setTextColor(122, 116, 106);
-  d.text('Electronically issued via BVC Verify · Valid without physical ink signature when verified online · bvce@bvcgroup.in · Support: vkola306@gmail.com', 42, 556);
+  d.text('Electronically issued via BVC Verify · Confirm authenticity online using Request ID & Tracking Code (hash is informational only) · bvce@bvcgroup.in', 42, 556);
 
   d.setFont('helvetica', 'bold');
   d.setFontSize(6.7);
@@ -827,7 +832,7 @@ async function makeCert(r) {
   d.save(`BVC-Verification-${certId}.pdf`);
 }
 
-const lk = (i, t, sm, h) => h ? `<a class="lk" href="${h}" target="_blank" rel="noopener"><i>${i}</i><span>${t}<small>${sm}</small></span></a>` : `<div class="lk off"><i>${i}</i><span>${t}<small>${sm}</small></span></div>`;
+const lk = (i, t, sm, h) => h ? `<a class="lk" href="${esc(safeUrl(h, ['https:']))}" target="_blank" rel="noopener noreferrer"><i>${i}</i><span>${esc(t)}<small>${esc(sm)}</small></span></a>` : `<div class="lk off"><i>${i}</i><span>${esc(t)}<small>${esc(sm)}</small></span></div>`;
 const FAQ = [
   ['What do I need to start?', 'Your company and HR details, plus the student\'s full name, roll number, branch and year of passing.'],
   ['Who approves a request?', 'Only the HOD or the Training & Placement (TNP) office can approve or reject a request through the authorized college portal.'],
@@ -972,7 +977,7 @@ function authView() {
       ${userProfile?.role ? `<p class="meta">Role: <b>${esc(userProfile.role)}</b></p>` : ''}
       <div class="row" style="margin-top:20px">
         <button class="btn o sm" data-a="signout">Sign Out</button>
-        <button class="btn sm" data-go="${userProfile?.role === 'reviewer' ? 'reviewer' : 'company'}">Continue to Portal</button>
+        <button class="btn sm" data-go="${isVerifiedAuthority(currentUser) ? 'hod' : 'company'}">Continue to Portal</button>
       </div>
     </div>`;
   }
@@ -1019,7 +1024,16 @@ function authView() {
       <div class="fld"><label>HR / Contact Full Name</label><input id="a-name" placeholder="e.g. Priya Sharma"></div>
       <div class="fld"><label>Company Name</label><input id="a-company" placeholder="e.g. Infosys Ltd"></div>
       <div class="fld"><label>Work Email</label><input id="a-email" type="email" placeholder="hr@company.com"></div>
-      <div class="fld"><label>Password (min 6 characters)</label><div class="pw"><input id="a-pw" type="password"><button type="button" class="eye" aria-label="Show password">${EYE}</button></div></div>
+      <div class="fld">
+        <label>Password (strong password required)</label>
+        <div class="pw"><input id="a-pw" type="password" autocomplete="new-password" placeholder="e.g. Hr@2027"><button type="button" class="eye" aria-label="Show password">${EYE}</button></div>
+        <ul class="pw-rules" id="pw-rules" aria-live="polite">
+          <li data-rule="minLength">At least 8 characters</li>
+          <li data-rule="noSpaces">No blank spaces</li>
+          <li data-rule="hasUpper">At least 1 capital letter (A&ndash;Z)</li>
+          <li data-rule="hasSymbol">At least 1 symbol (e.g. @, #, !, $)</li>
+        </ul>
+      </div>
       <div class="err" id="e-auth"></div>
       <button class="btn" style="width:100%;margin-top:12px" data-a="doSignup" ${busy ? 'disabled' : ''}>${busy ? 'Creating Account & Sending Link...' : 'Sign Up'}</button>
       <p class="meta" style="margin-top:16px;text-align:center">Already have an account? <button type="button" class="btn-link" data-a="authMode" data-val="signin">Sign In</button></p>
@@ -1166,6 +1180,8 @@ function hodView() {
       </div>
     </div>
 
+    ${allAuthorityRequests.length >= 100 ? `<div class="banner" style="margin-bottom:12px;font-size:12.5px">Showing the latest 100 requests. Use filters or search to find specific records.</div>` : ''}
+
     <!-- Requests List -->
     ${busy ? '<div class="card empty">Loading candidate verification requests...</div>' :
       !list.length ? '<div class="card empty">No verification requests found matching your filters.</div>' :
@@ -1180,7 +1196,7 @@ function hodView() {
             </div>
             <div>${badge(r.status)}</div>
           </div>
-          <div class="chips">${names(r.types).map(n => `<span class="chip">${n}</span>`).join('')}</div>
+          <div class="chips">${names(r.types).map(n => `<span class="chip">${esc(n)}</span>`).join('')}</div>
           ${r.utr ? `<div class="meta" style="margin-top:6px">Payment UTR: <code>${esc(r.utr)}</code></div>` : ''}
 
           ${r.status === 'pending' ? `
@@ -1188,16 +1204,16 @@ function hodView() {
               <div class="grid" style="margin-bottom:10px">
                 <div>
                   <label>Approver / Signer Designation</label>
-                  <input id="signer-${r.id}" placeholder="e.g. Dr. K. Rao (HOD CSE)" value="${esc(userProfile?.displayName || 'HOD - ' + (r.branch || ''))}">
+                  <input id="signer-${esc(r.id)}" placeholder="e.g. Dr. K. Rao (HOD CSE)" value="${esc(userProfile?.displayName || 'HOD - ' + (r.branch || ''))}">
                 </div>
                 <div>
                   <label>Official Remark</label>
-                  <input id="rem-${r.id}" placeholder="e.g. Verified against college register; degree conferred.">
+                  <input id="rem-${esc(r.id)}" placeholder="e.g. Verified against college register; degree conferred.">
                 </div>
               </div>
               <div class="row" style="justify-content:flex-end;gap:8px">
-                <button class="btn no sm" data-a="doReject" data-id="${r.id}">Reject Request</button>
-                <button class="btn ok sm" data-a="doApprove" data-id="${r.id}">✓ Approve Verification</button>
+                <button class="btn no sm" data-a="doReject" data-id="${esc(r.id)}">Reject Request</button>
+                <button class="btn ok sm" data-a="doApprove" data-id="${esc(r.id)}">✓ Approve Verification</button>
               </div>
             </div>
           ` : `
@@ -1206,7 +1222,7 @@ function hodView() {
               ${r.remark ? `<div><b>Remark:</b> ${esc(r.remark)}</div>` : ''}
               ${r.status === 'approved' ? `
                 <div style="margin-top:10px">
-                  <button class="btn sm o" data-a="cert" data-id="${r.id}">📥 Download Verified Certificate (PDF)</button>
+                  <button class="btn sm o" data-a="cert" data-id="${esc(r.id)}">📥 Download Verified Certificate (PDF)</button>
                 </div>
               ` : ''}
             </div>
@@ -1260,8 +1276,9 @@ function company_form() {
       <div class="idbox"><small>Tracking Code</small><b>${esc(sent.code)}</b></div>
     </div>
     <div class="banner" style="text-align:left">
-      ✓ Notifications have been dispatched simultaneously to the <b>${esc(draft.branch || 'Department')} HOD</b>, <b>Principal</b>, and <b>Placement Cell</b>.
-      You can track status anytime using your Request ID and Tracking Code.
+      ${sent.emailSent
+        ? `✓ Notifications have been dispatched simultaneously to the <b>${esc(draft.branch || 'Department')} HOD</b>, <b>Principal</b>, and <b>Placement Cell</b>. You can track status anytime using your Request ID and Tracking Code.`
+        : `✓ Your request is saved securely in our database! Please save the Request ID and Tracking Code above immediately — automated confirmation email delivery was delayed.`}
     </div>
     <div class="row" style="justify-content:center;gap:10px;margin-top:18px">
       <button class="btn" data-a="trackNow">Track This Request →</button>
@@ -1277,7 +1294,7 @@ function track() {
 
 function reqCard(r) {
   return `<div class="req"><div class="row"><div><h3>${esc(r.name)} <span class="meta">&middot; ${esc(r.roll)}</span></h3><div class="meta">${esc(r.branch)} &middot; Class of ${esc(r.year)}</div><div class="meta">${esc(r.company)} &middot; ${esc(r.id)} &middot; ${date(r.createdAt)}</div></div>${badge(r.status)}</div>
-  <div class="chips">${names(r.types).map(n => `<span class="chip">${n}</span>`).join('')}</div>
+  <div class="chips">${names(r.types).map(n => `<span class="chip">${esc(n)}</span>`).join('')}</div>
   ${r.remark ? `<div class="meta" style="margin-top:6px"><b>College remark:</b> ${esc(r.remark)}</div>` : ''}
   ${r.decidedBy ? `<div class="meta">Decided by <b>${esc(r.decidedBy)}</b> &middot; ${date(r.decidedAt)}</div>` : ''}
   ${r.status === 'pending' ? '<div class="meta" style="margin-top:8px;color:var(--warn-t)">⏳ Waiting for the college examination authority to review this request.</div>' : ''}
@@ -1366,7 +1383,10 @@ async function startGramPay() {
       }
     }, 1000);
 
-    // Automatically open Gram Checkout popup
+    // Lazy-load checkout popup script only on the payment step (never loaded on /hod)
+    await ensureCheckoutScriptLoaded();
+
+    // Automatically open checkout popup when available
     openGramCheckoutPopup(order.payment_url, {
       onSuccess: async p => {
         await handlePaymentCompleted(p);
@@ -1377,7 +1397,7 @@ async function startGramPay() {
       }
     });
 
-    // Start polling autoverify.php every 3 seconds
+    // Start polling payment verification every 3 seconds
     startGramPolling(order.order_id);
   } catch (err) {
     busy = false;
@@ -1421,6 +1441,12 @@ function cancelGramPay() {
 }
 
 async function handlePaymentCompleted(p) {
+  const orderId = String(p?.order_id || currentGramOrder?.order_id || '').trim();
+  if (!orderId) return;
+  // Re-entrancy mutex prevents duplicate submissions when popup callback + 3s poll race
+  if (submittingPaymentOrderId === orderId) return;
+  submittingPaymentOrderId = orderId;
+
   if (gramPollTimer) clearInterval(gramPollTimer);
   if (gramCountdownTimer) clearInterval(gramCountdownTimer);
   gramPollTimer = null;
@@ -1428,37 +1454,46 @@ async function handlePaymentCompleted(p) {
   busy = true;
   render();
   try {
-    const utr = p.utr || p.order_id || currentGramOrder?.order_id || 'UPI_PAID';
-    const res = await submitVerification({
-      company: draft.company,
-      hrName: draft.hrName,
-      hrEmail: draft.hr,
-      hrPhone: draft.phone,
-      name: draft.name,
-      roll: draft.roll,
-      branch: draft.branch,
-      year: draft.year,
-      types: draft.types && draft.types.length ? draft.types : ['degree'],
-      utr,
-      paymentOrderId: p.order_id || currentGramOrder?.order_id || '',
-      amount: 500
-    });
-    sent = res;
-    trackIn = { id: res.id, code: res.trackingCode };
-    try {
-      await notifyApplicationReceived(res.id, res.trackingCode);
-    } catch (emailErr) {
-      console.warn('Application confirmation email failed:', emailErr.message);
+    // Authoritative server-side flow: verifies payment status directly, enforces one-time orderId,
+    // writes to Firestore, and dispatches confirmation + authority emails.
+    const res = await submitVerifiedOrder(
+      {
+        orderId,
+        company: draft.company,
+        hrName: draft.hrName,
+        hrEmail: draft.hr,
+        hrPhone: draft.phone,
+        name: draft.name,
+        roll: draft.roll,
+        branch: draft.branch,
+        year: draft.year,
+        types: draft.types && draft.types.length ? draft.types : ['degree']
+      },
+      auth.currentUser
+    );
+    let emailSent = Boolean(res.emailSent);
+    if (!emailSent) {
+      // Quiet single fallback retry via /api/send-email if initial server dispatch had a transient hiccup
+      try {
+        await notifyApplicationReceived(res.id, res.trackingCode);
+        emailSent = true;
+      } catch (emailErr) {
+        console.warn('Confirmation email retry delayed:', emailErr.message);
+      }
     }
+    sent = { ...res, emailSent };
+    trackIn = { id: res.id, code: res.trackingCode };
     currentGramOrder = null;
+    submittingPaymentOrderId = null;
     draft = {};
     busy = false;
     step = 3;
     render();
   } catch (err) {
+    submittingPaymentOrderId = null;
     busy = false;
     render();
-    alert('Payment was confirmed, but failed to record verification request: ' + err.message);
+    alert('Could not complete verification submission: ' + err.message);
   }
 }
 
@@ -1481,50 +1516,6 @@ async function checkStatus() {
     return;
   }
   busy = false; render();
-}
-
-async function submitReq() {
-  if (busy) return;
-  const sel = draft.types || [];
-  if (!sel.length) return;
-  let utr = '';
-  if (PAY.on) {
-    utr = (document.getElementById('utr').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (!/^[A-Z0-9]{12,22}$/.test(utr)) {
-      document.getElementById('e-pay').textContent = 'Enter the UTR / transaction ID from your payment app (12 to 22 letters or digits)';
-      return;
-    }
-  }
-  busy = true; render();
-  try {
-    const res = await submitVerification({
-      company: draft.company,
-      hrName: draft.hrName,
-      hrEmail: draft.hr,
-      hrPhone: draft.phone,
-      name: draft.name,
-      roll: draft.roll,
-      branch: draft.branch,
-      year: draft.year,
-      types: sel,
-      utr
-    });
-    sent = res;
-    trackIn = { id: res.id, code: res.trackingCode };
-    try {
-      await notifyApplicationReceived(res.id, res.trackingCode);
-    } catch (emailErr) {
-      console.warn('Application confirmation email failed:', emailErr.message);
-    }
-    draft = {};
-    busy = false;
-    step = 3;
-    render();
-  } catch (e) {
-    busy = false;
-    render();
-    document.getElementById('e-pay').textContent = e.message;
-  }
 }
 
 function goto(r, push = true) {
@@ -1618,6 +1609,24 @@ function bind() {
     };
   });
 
+  // Live password strength checklist on Sign Up form
+  const pwRulesList = document.getElementById('pw-rules');
+  const pwInput = document.getElementById('a-pw');
+  if (pwRulesList && pwInput) {
+    const syncPwRules = () => {
+      const val = pwInput.value;
+      const rules = checkPasswordRules(val);
+      pwRulesList.querySelectorAll('li[data-rule]').forEach(li => {
+        const key = li.dataset.rule;
+        const ok = Boolean(rules[key]);
+        li.classList.toggle('ok', ok);
+        li.classList.toggle('bad', val.length > 0 && !ok);
+      });
+    };
+    pwInput.addEventListener('input', syncPwRules);
+    syncPwRules();
+  }
+
   // Search candidate filter in HOD Dashboard
   const hodSearch = document.getElementById('hodSearch');
   if (hodSearch) {
@@ -1706,7 +1715,11 @@ function bind() {
       const pw = document.getElementById('a-pw').value;
       const er = document.getElementById('e-auth');
       if (!name || !company || !email || !pw) { er.textContent = 'Please fill in all fields.'; return; }
-      if (pw.length < 6) { er.textContent = 'Password must be at least 6 characters.'; return; }
+      const pwCheck = validatePassword(pw);
+      if (!pwCheck.valid) {
+        er.textContent = 'Password must contain: ' + pwCheck.errors.join(', ') + '.';
+        return;
+      }
       busy = true; render();
       try {
         await signUpUser(email, pw, name, company);
@@ -1723,7 +1736,7 @@ function bind() {
           if (m.includes('email-already-in-use')) {
             errEl.textContent = 'An account with this email already exists. Please Sign In.';
           } else if (m.includes('weak-password')) {
-            errEl.textContent = 'Password must be at least 6 characters.';
+            errEl.textContent = 'Password must be at least 8 characters and include a capital letter and symbol.';
           } else if (m.includes('invalid-email')) {
             errEl.textContent = 'Please enter a valid email address.';
           } else {
@@ -1772,19 +1785,18 @@ function bind() {
     if (act === 'doForgot') {
       const email = document.getElementById('a-email').value.trim();
       const er = document.getElementById('e-auth');
-      if (!email) { er.textContent = 'Enter your email address.'; return; }
+      if (!email || !/^\S+@\S+\.\S+$/.test(email)) { er.textContent = 'Enter a valid email address.'; return; }
       busy = true; render();
       try {
         await resetUserPassword(email);
-        busy = false;
-        alert('Password reset email sent! Check your inbox.');
-        authMode = 'signin';
-        render();
       } catch (err) {
-        busy = false;
-        render();
-        document.getElementById('e-auth').textContent = err.message.replace('Firebase: ', '');
+        console.warn('Password reset request:', err?.code || err?.message);
       }
+      // Generic message prevents account enumeration
+      busy = false;
+      alert('If an account exists for that email address, a password reset link has been sent.');
+      authMode = 'signin';
+      render();
       return;
     }
 
@@ -1837,6 +1849,7 @@ function bind() {
 
     if (act === 'openGramModal') {
       if (currentGramOrder?.payment_url) {
+        await ensureCheckoutScriptLoaded();
         openGramCheckoutPopup(currentGramOrder.payment_url, {
           onSuccess: handlePaymentCompleted,
           onExpired: () => {
@@ -1881,7 +1894,6 @@ function bind() {
     if (act === 'new') { cancelGramPay(); draft = {}; sent = null; step = 1; view = 'form'; return render(); }
     if (act === 'back') { cancelGramPay(); step = 1; return render(); }
     if (act === 'check') return checkStatus();
-    if (act === 'submit') return submitReq();
     if (act === 'trackNow') { role = 'track'; found = null; updateTabs(); render(); return checkStatus(); }
 
     if (act === 'next1') {

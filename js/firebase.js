@@ -91,8 +91,34 @@ export function getAuthorityRecipients(branch) {
   ];
 }
 
+export function checkPasswordRules(password) {
+  const pw = String(password ?? '');
+  return {
+    minLength: pw.length >= 8, // OWASP/NIST-aligned minimum (also satisfies Firebase's 6-char floor)
+    noSpaces: pw.length > 0 && !/\s/.test(pw),
+    hasUpper: /[A-Z]/.test(pw),
+    hasSymbol: /[^A-Za-z0-9\s]/.test(pw)
+  };
+}
+
+export function validatePassword(password) {
+  const rules = checkPasswordRules(password);
+  const errors = [];
+  if (!rules.minLength) errors.push('at least 8 characters');
+  if (!rules.noSpaces) errors.push('no blank spaces');
+  if (!rules.hasUpper) errors.push('at least 1 capital letter (A-Z)');
+  if (!rules.hasSymbol) errors.push('at least 1 symbol (e.g. @, #, !, $)');
+  return { valid: errors.length === 0, rules, errors };
+}
+
 export async function signUpUser(email, password, displayName, companyName, branch) {
   const cleanEmail = (email || '').trim();
+  const pwCheck = validatePassword(password);
+  if (!pwCheck.valid) {
+    throw new Error('Password must include: ' + pwCheck.errors.join(', ') + '.');
+  }
+  // Firebase Authentication automatically hashes and salts passwords server-side using scrypt.
+  // Passwords (even hashed) are never stored in Firestore.
   const credential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
   const user = credential.user;
 
@@ -237,79 +263,43 @@ export function subscribeAuth(callback) {
   });
 }
 
-// Generate human-friendly ID and Tracking Code
-function generateRequestId() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = 'BVC-';
-  for (let i = 0; i < 6; i++) {
-    out += chars.charAt(Math.floor(Math.random() * chars.length));
+// CSPRNG helper using Web Crypto API (32-char alphabet divides 256 evenly -> zero modulo bias)
+const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function randomSecureCode(length) {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += ID_ALPHABET.charAt(bytes[i] & 31);
   }
   return out;
+}
+
+function generateRequestId() {
+  return 'BVC-' + randomSecureCode(6);
 }
 
 function generateTrackingCode() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = '';
-  for (let i = 0; i < 10; i++) {
-    out += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return out;
+  return randomSecureCode(10);
 }
 
-// Firestore Verification Request Operations
-export async function submitVerification(req) {
-  const id = generateRequestId();
-  const trackingCode = generateTrackingCode();
-  const docRef = doc(db, "verification_requests", id);
-
-  const payload = {
-    id,
-    trackingCode,
-    company: req.company.trim(),
-    hrName: req.hrName.trim(),
-    hrEmail: req.hrEmail.trim(),
-    hrPhone: req.hrPhone ? req.hrPhone.trim() : "",
-    name: req.name.trim(),
-    roll: req.roll.trim().toUpperCase(),
-    branch: req.branch,
-    year: String(req.year).trim(),
-    types: req.types,
-    status: "pending",
-    utr: req.utr ? req.utr.trim().toUpperCase() : "",
-    amount: req.amount || 500,
-    paymentOrderId: req.paymentOrderId ? req.paymentOrderId.trim() : "",
-    createdAt: serverTimestamp()
-  };
-  if (auth.currentUser) {
-    payload.createdByUid = auth.currentUser.uid;
-  }
-
-  await setDoc(docRef, payload);
-  return { id, trackingCode, name: payload.name };
-}
-
+// Track status via secure server-side /api/track endpoint (no public Firestore PII reads)
 export async function fetchRequestStatus(id, trackingCode) {
-  const cleanId = id.trim().toUpperCase();
-  const cleanCode = trackingCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const cleanId = String(id || '').trim().toUpperCase();
+  const cleanCode = String(trackingCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-  const docRef = doc(db, "verification_requests", cleanId);
-  const snap = await getDoc(docRef);
+  const res = await fetch('/api/track', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ requestId: cleanId, trackingCode: cleanCode })
+  });
 
-  if (!snap.exists()) {
-    throw new Error("No verification request found with ID: " + cleanId);
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.ok || !json.data) {
+    throw new Error(json.error || `Unable to check status (${res.status}).`);
   }
 
-  const data = snap.data();
-  if (data.trackingCode !== cleanCode) {
-    throw new Error("Invalid tracking code for request " + cleanId);
-  }
-
-  // Convert Firestore Timestamps to ISO strings for existing UI compatibility
-  return {
-    ...data,
-    createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : data.createdAt,
-    decidedAt: data.decidedAt?.toDate ? data.decidedAt.toDate().toISOString() : data.decidedAt
-  };
+  return json.data;
 }
 
 export async function fetchUserRequests(uid) {
@@ -327,24 +317,6 @@ export async function fetchUserRequests(uid) {
       ...data,
       createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : data.createdAt,
       decidedAt: data.decidedAt?.toDate ? data.decidedAt.toDate().toISOString() : data.decidedAt
-    });
-  });
-  return list;
-}
-
-export async function fetchPendingRequestsForReviewer() {
-  const q = query(
-    collection(db, "verification_requests"),
-    where("status", "==", "pending"),
-    limit(50)
-  );
-  const snap = await getDocs(q);
-  const list = [];
-  snap.forEach(d => {
-    const data = d.data();
-    list.push({
-      ...data,
-      createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : data.createdAt
     });
   });
   return list;
@@ -394,10 +366,14 @@ export async function fetchAllRequestsForAuthority() {
 
 export async function reviewRequest(id, status, remark, decidedBy) {
   const docRef = doc(db, "verification_requests", id);
-  await updateDoc(docRef, {
+  const updateData = {
     status,
     remark: remark || "",
     decidedBy: decidedBy || "BVC Examination Cell",
     decidedAt: serverTimestamp()
-  });
+  };
+  if (auth.currentUser?.email) {
+    updateData.decidedByEmail = auth.currentUser.email.toLowerCase();
+  }
+  await updateDoc(docRef, updateData);
 }

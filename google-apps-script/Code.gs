@@ -178,6 +178,10 @@ function doPost(e) {
       remainingQuota: quotaAfter
     });
     SpreadsheetApp.flush();
+    try {
+      var sentCache = CacheService.getScriptCache();
+      if (sentCache) sentCache.put('sent:' + idempotencyKey, '1', 21600);
+    } catch (_) {}
 
     return jsonResponse_({
       ok: true,
@@ -252,6 +256,15 @@ function getLogSheet_() {
 }
 
 function hasAlreadyBeenSent_(sheet, idempotencyKey) {
+  // Fast-path cache avoids O(n) sheet scans for repeated/concurrent keys
+  var cache = null;
+  try {
+    cache = CacheService.getScriptCache();
+    if (cache && cache.get('sent:' + idempotencyKey) === '1') {
+      return true;
+    }
+  } catch (_) {}
+
   var lastRow = sheet.getLastRow();
   if (lastRow <= 1) return false;
 
@@ -260,7 +273,9 @@ function hasAlreadyBeenSent_(sheet, idempotencyKey) {
   for (var i = values.length - 1; i >= 0; i--) {
     var rowKey = String(values[i][0] || '').trim();
     var rowStatus = String(values[i][5] || '').trim().toUpperCase();
-    if (rowKey === idempotencyKey && rowStatus === 'SENT') {
+    // Treat both SENT and SENT_LOG_ERROR as already delivered to prevent double emails on retry
+    if (rowKey === idempotencyKey && (rowStatus === 'SENT' || rowStatus === 'SENT_LOG_ERROR')) {
+      try { if (cache) cache.put('sent:' + idempotencyKey, '1', 21600); } catch (_) {}
       return true;
     }
   }
