@@ -64,6 +64,16 @@ let submittingPaymentOrderId = null;
 const safeUrl = (raw, schemes = ['https:']) => (isAllowedUrl(raw, schemes) ? String(raw).trim() : '');
 const DEEP_LINK_SCHEMES = ['https:', 'upi:', 'phonepe:', 'paytmmp:', 'tez:', 'gpay:'];
 
+// Professional inline SVG icons for payment UI (zero emojis)
+const UPI_WORDMARK = '<span class="upi-pill" aria-hidden="true"><svg viewBox="0 0 64 22" width="44" height="15" xmlns="http://www.w3.org/2000/svg"><text x="2" y="16.5" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-style="italic" font-size="16" letter-spacing="0.5" fill="#4A4A4A">UPI</text><polygon points="39,3 48,11 39,19 44,19 53,11 44,3" fill="#097939"/><polygon points="33,3 42,11 33,19 38,19 47,11 38,3" fill="#F47920"/></svg></span>';
+const UPI_BADGE_MARK = '<svg class="pay-ico upi-inline" viewBox="0 0 64 22" width="38" height="13" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><text x="1" y="16.5" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-style="italic" font-size="16" letter-spacing="0.5" fill="#3D3D3D">UPI</text><polygon points="39,3 48,11 39,19 44,19 53,11 44,3" fill="#097939"/><polygon points="33,3 42,11 33,19 38,19 47,11 38,3" fill="#F47920"/></svg>';
+const PAY_SHIELD_SVG = '<svg class="pay-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>';
+const PAY_PHONE_SVG = '<svg class="pay-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 18h.01"/></svg>';
+const PAY_EXT_SVG = '<svg class="pay-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>';
+const PAY_REFRESH_SVG = '<svg class="pay-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>';
+const PAY_WARN_SVG = '<svg class="pay-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>';
+const PAY_ARROW_SVG = '<svg class="pay-ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+
 function payBlock(amt) {
   if (!PAY.on) return '';
 
@@ -78,7 +88,7 @@ function payBlock(amt) {
       <div class="card" style="border:1.5px solid var(--pri);background:#FFFCF5;padding:18px;margin-top:16px">
         <div class="row" style="align-items:center;margin-bottom:12px">
           <div>
-            <div class="pay-gateway-badge">🛡️ Instant UPI Payment · Auto-Verification</div>
+            <div class="pay-gateway-badge">${UPI_BADGE_MARK}<span>Instant Verification · Auto-Confirmed</span></div>
             <h2 style="margin:8px 0 2px;font-size:17px">Order: <code>${esc(currentGramOrder.order_id)}</code></h2>
             <div class="meta">Verification fee for <b>${esc(draft.name)} (${esc(draft.roll)})</b></div>
           </div>
@@ -88,12 +98,12 @@ function payBlock(amt) {
           </div>
         </div>
 
-        <button type="button" class="btn" style="width:100%;margin-bottom:12px;font-size:15px;height:46px" data-a="openGramModal">📱 Open UPI Checkout (PhonePe / GPay / Paytm / QR)</button>
+        <button type="button" class="btn pay-btn" style="width:100%;margin-bottom:12px;font-size:15px;height:48px" data-a="openGramModal">${UPI_WORDMARK}<span>Open UPI Checkout (PhonePe / GPay / Paytm / QR)</span></button>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:12px">
-          ${phonepeUrl ? `<a href="${esc(phonepeUrl)}" target="_blank" rel="noopener noreferrer" class="btn sm o">📱 Pay on PhonePe</a>` : ''}
-          ${paytmUrl ? `<a href="${esc(paytmUrl)}" target="_blank" rel="noopener noreferrer" class="btn sm o">📱 Pay on Paytm</a>` : ''}
-          ${pageUrl ? `<a href="${esc(pageUrl)}" target="_blank" rel="noopener noreferrer" class="btn sm o">🌐 Open Payment Page ↗</a>` : ''}
+          ${phonepeUrl ? `<a href="${esc(phonepeUrl)}" target="_blank" rel="noopener noreferrer" class="btn sm o pay-btn-sm">${PAY_PHONE_SVG}<span>Pay on PhonePe</span></a>` : ''}
+          ${paytmUrl ? `<a href="${esc(paytmUrl)}" target="_blank" rel="noopener noreferrer" class="btn sm o pay-btn-sm">${PAY_PHONE_SVG}<span>Pay on Paytm</span></a>` : ''}
+          ${pageUrl ? `<a href="${esc(pageUrl)}" target="_blank" rel="noopener noreferrer" class="btn sm o pay-btn-sm">${PAY_EXT_SVG}<span>Open Payment Page</span></a>` : ''}
         </div>
 
         ${qrUrl ? `<div class="qrbox" style="margin:14px auto">
@@ -104,15 +114,15 @@ function payBlock(amt) {
 
         <div class="banner" style="background:#FFF9E6;border-color:#F0B429;color:#744210;display:flex;align-items:center;gap:10px;margin-top:14px;font-size:13px">
           <span class="pulse-dot"></span>
-          <span><b>Awaiting payment confirmation...</b> Once you pay in your UPI app, this page verifies and submits automatically. No manual UTR entry needed!</span>
+          <span><b>Awaiting payment confirmation...</b> Once you pay in your UPI app, this page verifies and submits automatically. No manual UTR entry needed.</span>
         </div>
 
-        <p style="text-align:center;margin-top:10px;font-size:12.5px;font-weight:600;color:var(--err);background:var(--err-l);border:1px solid var(--err);border-radius:10px;padding:8px 12px">
-          ⚠️ Please do not press Back or refresh this page until your payment is confirmed and your Request ID is displayed.
+        <p class="pay-warn-box">
+          ${PAY_WARN_SVG}<span>Please do not press Back or refresh this page until your payment is confirmed and your Request ID is displayed.</span>
         </p>
 
         <div class="row" style="justify-content:center;gap:12px;margin-top:14px">
-          <button type="button" class="btn sm o" data-a="checkGramPayment">${busy ? 'Verifying...' : '🔄 Check Status Now'}</button>
+          <button type="button" class="btn sm o pay-btn-sm" data-a="checkGramPayment">${busy ? 'Verifying...' : `${PAY_REFRESH_SVG}<span>Check Status Now</span>`}</button>
           <button type="button" class="btn-link" style="font-size:12.5px" data-a="cancelGramPayment">Cancel / Restart</button>
         </div>
       </div>
@@ -123,19 +133,19 @@ function payBlock(amt) {
     <div class="card" style="border:1px solid var(--bd);background:var(--inp);padding:18px;margin-top:16px">
       <div class="row" style="align-items:center">
         <div>
-          <div class="pay-gateway-badge">🛡️ Official UPI Verification Gateway</div>
+          <div class="pay-gateway-badge">${PAY_SHIELD_SVG}${UPI_BADGE_MARK}<span>Official Verification Gateway</span></div>
           <h3 style="margin:6px 0 2px;font-size:16px">Statutory Verification Processing Fee</h3>
           <p class="meta">Fee required per candidate for official college records &amp; register verification.</p>
         </div>
         <div style="font-size:24px;font-weight:700;color:var(--pri-d)">₹500 INR</div>
       </div>
       <div style="margin-top:14px">
-        <button type="button" class="btn" style="width:100%;height:46px;font-size:15px" data-a="startGramPay" ${busy ? 'disabled' : ''}>
-          ${busy ? 'Connecting to Gateway...' : '💳 Pay ₹500 via UPI &amp; Submit Request →'}
+        <button type="button" class="btn pay-btn" style="width:100%;height:48px;font-size:15px" data-a="startGramPay" ${busy ? 'disabled' : ''}>
+          ${busy ? '<span>Connecting to Gateway...</span>' : `${UPI_WORDMARK}<span>Pay ₹500 via UPI &amp; Submit Request</span>${PAY_ARROW_SVG}`}
         </button>
       </div>
       <p class="meta" style="text-align:center;margin-top:8px;font-size:12px">Supports PhonePe, Google Pay, Paytm, BHIM, Cred, Net Banking, and all UPI apps. Processing fee is non-refundable once submitted.</p>
-      <p style="text-align:center;margin-top:6px;font-size:12px;font-weight:600;color:var(--acc)">⚠️ Do not press Back or refresh the page during payment.</p>
+      <p class="pay-warn-inline">${PAY_WARN_SVG}<span>Do not press Back or refresh the page during payment.</span></p>
       <p class="meta" style="text-align:center;margin-top:6px;font-size:11.5px">By proceeding, you agree to the <button type="button" class="btn-link" style="font-size:11.5px" data-go="terms">Terms &amp; Conditions</button> and <button type="button" class="btn-link" style="font-size:11.5px" data-go="privacy">Privacy Policy</button>.</p>
     </div>
   `;

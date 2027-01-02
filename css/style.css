@@ -520,3 +520,12 @@ html,body{overflow-x:clip}
 .pw-rules li.bad{color:#C62828}
 .pw-rules li.bad::before{content:"✕";color:#C62828}
 .pw-rules small{color:var(--mut);font-weight:400}
+
+/* ===== Professional UPI Payment Mark & Vector Icons ===== */
+.pay-btn,.pay-btn-sm{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.pay-btn-sm{gap:6px}
+.upi-pill{display:inline-flex;align-items:center;justify-content:center;background:#fff;border-radius:6px;padding:3px 7px;line-height:0;box-shadow:0 1px 3px rgba(0,0,0,.16);flex:none}
+.pay-ico{display:inline-block;vertical-align:middle;flex:none}
+.pay-ico.upi-inline{margin:0 1px}
+.pay-warn-inline{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:8px;font-size:12px;font-weight:600;color:var(--acc)}
+.pay-warn-box{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:10px;font-size:12.5px;font-weight:600;color:var(--err);background:var(--err-l);border:1px solid var(--err);border-radius:10px;padding:8px 12px;text-align:center}
